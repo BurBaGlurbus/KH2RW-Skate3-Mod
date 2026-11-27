@@ -108,6 +108,24 @@ impl Board {
     /// A new ride: the trick count goes on from the sim's.
     /// Also reads which Keyblade Sora has drawn (his form may change it).
     pub fn start(&mut self, sim: &Sim) {
+        self.pick_model();
+        self.tricks = sim.tricks();
+        self.since_trick = u32::MAX;
+        self.striking = false;
+    }
+
+    /// Before a ride, in the field: asks the game for the Keyblade drawn now,
+    /// so it has loaded by the time Sora gets on (the game loads a model
+    /// beside the field the first time it is asked for).
+    pub fn warm(&mut self) {
+        if self.measured || self.no_model {
+            return;
+        }
+        self.pick_model();
+        self.measure();
+    }
+
+    fn pick_model(&mut self) {
         let name = player::weapon_model().unwrap_or_else(|| KINGDOM_KEY.into());
         if name != self.model {
             self.model = name;
@@ -115,9 +133,18 @@ impl Board {
             self.measured = false;
             self.no_model = false;
         }
-        self.tricks = sim.tricks();
-        self.since_trick = u32::MAX;
-        self.striking = false;
+    }
+
+    /// The game's bounds of the model, once it has loaded.
+    fn measure(&mut self) {
+        match model::bounds(&self.model) {
+            Ok(Some((min, max))) => {
+                self.bounds = (Vec3::from_array(min), Vec3::from_array(max));
+                self.measured = true;
+            }
+            Ok(None) => {}
+            Err(e) => self.refused(e),
+        }
     }
 
     /// Draws the Keyblade on Skate 3's board (each tick, or it is hidden).
@@ -126,16 +153,9 @@ impl Board {
             return;
         }
         if !self.measured {
-            match model::bounds(&self.model) {
-                Ok(Some((min, max))) => {
-                    self.bounds = (Vec3::from_array(min), Vec3::from_array(max));
-                    self.measured = true;
-                }
-                Ok(None) => {}
-                Err(e) => {
-                    self.refused(e);
-                    return;
-                }
+            self.measure();
+            if self.no_model {
+                return;
             }
         }
         if let Err(e) = model::show(&self.model, &self.transform(sim).to_cols_array()) {

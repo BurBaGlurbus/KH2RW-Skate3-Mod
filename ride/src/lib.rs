@@ -145,6 +145,11 @@ impl Mod for SkateMod {
         let pushing = self.test_start.is_some_and(|t| kh2mod::tick() > t);
         match std::mem::replace(&mut self.state, State::Off) {
             State::Off => {
+                if field.running()
+                    && let Some(skate) = self.skate.as_deref_mut()
+                {
+                    skate.board.warm();
+                }
                 if pressed && field.running() {
                     if !self.prepared {
                         say(self, "Choose your Skate 3 disc image on the Mods screen (Right), then restart.");
