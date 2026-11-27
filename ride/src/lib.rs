@@ -193,11 +193,12 @@ impl Mod for SkateMod {
                 } else {
                     if pushing && kh2mod::tick() % 60 == 0 {
                         kh2mod::info!(
-                            "test ride at {}: Sora {:?} yaw {:.2} state {:?}",
+                            "test ride at {}: Sora {:?} yaw {:.2} state {:?} tricks {}",
                             kh2mod::tick(),
                             player::position(),
                             player::yaw(),
-                            skate.sim.state()
+                            skate.sim.state(),
+                            skate.sim.tricks()
                         );
                     }
                     if hit {
@@ -333,11 +334,18 @@ fn step(skate: &mut Skate, test_push: bool) -> Result<(), String> {
     if !paused {
         let mut pad = read_pad();
         if test_push {
-            // Push every other half second and lean right a little.
-            if (kh2mod::tick() / 30) % 2 == 0 {
+            // Push every other half second and lean right a little; every
+            // three seconds, an ollie (right stick down, then up).
+            let phase = kh2mod::tick() % 180;
+            if phase < 110 && (kh2mod::tick() / 30) % 2 == 0 {
                 pad.buttons |= 0x1000;
             }
             pad.left = [6000, 20000];
+            if (120..130).contains(&phase) {
+                pad.right = [0, -32767];
+            } else if (130..136).contains(&phase) {
+                pad.right = [0, 32767];
+            }
         }
         skate.sim.tick(Some(pad), true)?;
         if let (Some(audio), Some(stream)) = (&mut skate.audio, &mut skate.stream) {

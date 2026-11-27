@@ -128,5 +128,6 @@ sounds too, decoding EA-XMA with `skate-xma` instead of running vgmstream.
 ## Test hook
 
 A file `test-ride.txt` in the mod's cache holding a tick number makes the mod get on at
-that tick and push from then on, logging Sora's position every second. It is for
+that tick and push from then on (with an ollie every three seconds), logging Sora's
+position, state and trick count every second. It is for
 unattended checks of the game; players never need it.
