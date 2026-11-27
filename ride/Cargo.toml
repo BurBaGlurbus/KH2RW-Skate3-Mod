@@ -1,0 +1,18 @@
+[package]
+name = "skate3-ride"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Ride Skate 3's skateboard as Sora in Kingdom Hearts II Re:Written (a code mod)"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+kh2mod = { path = "../../KH2FinalRewrite/modding/sdk" }
+skate-sim = { path = "../crates/skate-sim" }
+skate-disc = { path = "../crates/skate-disc" }
+skate_source = { path = "../crates/skate-source" }
+skate-vfs = { path = "../crates/skate-vfs" }
+bevy = { version = "=0.19.1", default-features = false, features = ["std", "bevy_log"] }

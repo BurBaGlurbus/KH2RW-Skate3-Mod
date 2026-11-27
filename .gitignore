@@ -1,0 +1,11 @@
+# Build output and packed mods (build them with pack.ps1).
+/target/
+/out/
+*.kh2mod
+*.wasm
+# Never commit anything from a game: disc images, extracted or prepared data.
+*.iso
+*.xex
+*.big
+mod-cache/
+private/

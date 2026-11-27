@@ -1,0 +1,9 @@
+[package]
+name = "skate-vfs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "File reads for the Skate 3 engine: the code mod's cache inside the game, std::fs elsewhere"
+
+[dependencies]

@@ -1,0 +1,39 @@
+# Skate 3 riding for Kingdom Hearts II Re:Written, as a code mod.
+# GPL-3.0-only (LICENSE): it carries SK8-ENGINE/skate-3-rust-engine code.
+# Built for WebAssembly; see README.md.
+[workspace]
+members = ["ride", "crates/skate-vfs"]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+license = "GPL-3.0-only"
+publish = false
+
+[workspace.dependencies]
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha2 = "0.10"
+skate-core = { path = "vendor/skate-engine/skate-core" }
+skate-data = { path = "vendor/skate-engine/skate-data" }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+# skate-sim names the engine's crates by their git home; build them from the
+# copies here, whose file reads go through skate-vfs (the mod's cache).
+[patch."https://github.com/SK8-ENGINE/skate-3-rust-engine"]
+skate-core = { path = "vendor/skate-engine/skate-core" }
+skate-data = { path = "vendor/skate-engine/skate-data" }
+skate-dynamics = { path = "vendor/skate-engine/skate-dynamics" }
+skate-audio = { path = "vendor/skate-engine/skate-audio" }
+skate-audio-fma = { path = "vendor/skate-engine/skate-audio-fma" }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+panic = "abort"
+strip = "debuginfo"
