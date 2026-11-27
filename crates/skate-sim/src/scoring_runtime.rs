@@ -84,7 +84,7 @@ pub(crate) struct Runtime {
     trick_name: String,
     display_base: String,
     display_spin_degrees: i32,
-    trick_seq: u32,
+    pub(crate) trick_seq: u32,
     pub(crate) landing_seq: u32,
     pub(crate) landed_trick: String,
     pub(crate) landed_base: String,

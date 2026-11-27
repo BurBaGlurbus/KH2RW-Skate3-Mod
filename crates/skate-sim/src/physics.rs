@@ -269,6 +269,30 @@ impl GamePhysics {
         )
     }
 
+    /// Replaces the collision with the host's triangles (as [`Self::load_host`] builds it),
+    /// keeping everything loaded; the board stays where it is until it is teleported.
+    pub(crate) fn set_host_world(&mut self, triangles: &[[Vector3; 3]]) -> Result<(), String> {
+        let world = ground::host_world(self.settings.floor_material, triangles)?;
+        self.offboard_grab_scene =
+            offboard::grab_scene::Registry::new(&world, Vec::new(), Vec::new())?;
+        self.world = world;
+        Ok(())
+    }
+
+    /// The board transform a host spawn point (the wheel-ground anchor, as in
+    /// [`Self::load_host`]) and heading give, as a teleport target: rows right, up, at and
+    /// the translation.
+    pub(crate) fn host_spawn(&self, at: Vector3, heading: f32) -> [[f32; 4]; 4] {
+        let (sin, cos) = heading.sin_cos();
+        let y = at.y + self.settings.wheel_radius - self.settings.authored[0].translation.y;
+        [
+            [cos, 0.0, -sin, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [sin, 0.0, cos, 0.0],
+            [at.x, y, at.z, 0.0],
+        ]
+    }
+
     fn load_full(
         asset_root: &std::path::Path,
         terrain: ground::Terrain,

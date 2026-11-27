@@ -11,9 +11,13 @@ need your own legally obtained Skate 3 Xbox 360 disc image (`.iso`).
 
 Press **J** (or **L3**) in the field and Sora rides Skate 3's skateboard: Skate 3's own
 skater physics, animation graphs and gameplay camera, running on the room's collision.
-Sora follows the rider and takes the rider's pose, Skate 3's skater sounds play, and
-Skate 3's trick and score display shows the tricks and the line's score. **J** again, or
+Sora follows the rider and takes the rider's pose on KH2's own skateboard, Skate 3's
+skater sounds play, and Skate 3's trick and score display shows the tricks and the line's
+score. Tricks into enemies hit them, and an enemy's hit makes Sora bail. **J** again, or
 leaving the area, gets off.
+
+Skate 3 is preloaded while the title screen runs (the game shows "Preloading mods"), so
+every ride starts at once.
 
 | Keyboard | Pad | Skate 3 |
 | --- | --- | --- |
@@ -24,6 +28,8 @@ leaving the area, gets off.
 | F / R | X / Y | X / Y |
 | Z / C | LB / RB | bumpers |
 | Q / E | LT / RT | triggers |
+| Tab | Back | session marker menu |
+| 1 / 2 | LB + D-pad Down / Up | place marker / go to marker |
 
 ## Install
 
@@ -40,7 +46,16 @@ leaving the area, gets off.
 
 - Riding, pushing, steering, tricks the simulation knows, walls of the room: from
   Skate 3's engine as SK8-ENGINE/skate-3-rust-engine (`2e16697`) rebuilt it.
-- Getting on takes one long tick (the skater is built), so the game pauses briefly.
+- **Instant rides**: the skater, sounds and trick display load once, in the mod's start
+  (beside the title screen, under the game's "Preloading mods" panel). A ride only moves
+  the loaded skater onto the room's collision.
+- **Session marker**: Skate 3's Place Marker and Go To Marker (LB + D-pad Down / Up, or 1
+  and 2), and a menu on Back or Tab that holds the ride still while it is open. A marker
+  can be placed only while rolling on the ground, as in Skate 3.
+- **Enemies**: while the skater is in the air, on a rail or planting, and for a moment
+  after each trick, the board and the rider are an attack (Sora's first Keyblade combo hit,
+  through the game's own hits). Each trick hits an enemy once. An enemy's hit on Sora wipes
+  the skater out, and Skate 3's bail and respawn follow.
 - **Sound**: Skate 3's own audio runtime for the skater (its AEMS patches, MixMap, wheel
   and grain rolling beds), fed by the simulation and played on the mod's 48 kHz stream.
   The disc's sounds are EA-XMA; `crates/skate-xma` decodes them in safe Rust (FFmpeg's
@@ -51,8 +66,11 @@ leaving the area, gets off.
   score and multiplier) run by skate-sim's APT player and drawn on the HUD canvas in its
   1280 x 720 layout. Its colour transforms are drawn exactly: texture times the multiply
   colour, then a white copy of the texture coloured by the add term, added.
-- **No board is drawn.** Host API v1 cannot draw a model, so Sora rides an invisible
-  board. (The old built-in version drew his Keyblade as the board.)
+- **The board is KH2's own** (`F_TT010`, Twilight Town's skateboard), drawn by the game
+  on Skate 3's deck and stretched to Skate 3's board (0.82 m long, wheels where Skate 3's
+  are), so the rider's feet stand on its deck.
+- **Needs the game's newer mod API**: the `attack` and `models` permissions and the
+  preload panel (KH2FinalRewrite branch `mod-api-models-attacks`).
 - The bone map from the rider to Sora is the one the rewrite used (P_EX100); fingers and
   face are not retargeted.
 
@@ -110,5 +128,6 @@ sounds too, decoding EA-XMA with `skate-xma` instead of running vgmstream.
 ## Test hook
 
 A file `test-ride.txt` in the mod's cache holding a tick number makes the mod get on at
-that tick and push from then on, logging Sora's position every second. It is for
+that tick and push from then on (with an ollie every three seconds), logging Sora's
+position, state and trick count every second. It is for
 unattended checks of the game; players never need it.

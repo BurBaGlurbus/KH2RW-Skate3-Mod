@@ -89,30 +89,20 @@ pub fn draw(draws: &[Draw], pictures: &Pictures) {
     }
 }
 
-/// The display for a ride, its pictures uploaded the first time; None (and
-/// a line in the log) if it cannot be shown.
-pub fn start(
-    root: &Path,
-    sim: &skate_sim::Sim,
-    pictures: &mut Option<Pictures>,
-) -> Option<ScoreHud> {
-    let display = match ScoreHud::load(root, sim) {
-        Ok(d) => d,
-        Err(e) => {
-            log::warn(&format!("Skate 3's trick display could not load: {e}"));
-            return None;
-        }
-    };
-    if pictures.is_none() {
-        match Pictures::upload(root, &display) {
-            Ok(p) => *pictures = Some(p),
-            Err(e) => {
-                log::warn(&format!("Skate 3's trick display could not load: {e}"));
-                return None;
-            }
-        }
+/// The display, loaded for `sim`'s scoring; None (and a line in the log) if
+/// it cannot be shown.
+pub fn load(root: &Path, sim: &skate_sim::Sim) -> Option<ScoreHud> {
+    ScoreHud::load(root, sim)
+        .map_err(|e| log::warn(&format!("Skate 3's trick display could not load: {e}")))
+        .ok()
+}
+
+/// Draws the display as it stands (the ride is paused).
+pub fn show(display: &mut ScoreHud, pictures: &Pictures) {
+    match display.draws() {
+        Ok(draws) => draw(&draws, pictures),
+        Err(e) => log::warn(&format!("Skate 3's trick display stopped: {e}")),
     }
-    Some(display)
 }
 
 /// One step of the display after the sim's, then its drawing.
