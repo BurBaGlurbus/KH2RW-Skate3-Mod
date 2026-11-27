@@ -68,6 +68,9 @@ pub(crate) struct SkaterRuntime {
     pub collision_pose_error: [f32; 4],
     /// Skeleton16288/16304, retained by the post-solver response producer.
     pub collision_extra_errors: [[f32; 4]; 2],
+    /// The host knocked the skater down this step ([`crate::Sim::knock_down`]): the next
+    /// postphysics check requests a wipeout, as a collision too hard to ride out does.
+    pub knock_down: bool,
     ///Skeleton16384 is published by the completed pose-error response. Wipeout
     ///runs after that publication; no fabricated pre-solve measurement exists.
     pub collision_maximum_error: Option<f32>,
@@ -328,6 +331,7 @@ impl SkaterRuntime {
             },
             collision_pose_error: [0.0; 4],
             collision_extra_errors: [[0.0; 4]; 2],
+            knock_down: false,
             collision_maximum_error: None,
             solved_drives: None,
             foot_ik,

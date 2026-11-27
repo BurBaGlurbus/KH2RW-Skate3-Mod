@@ -15,6 +15,7 @@
 //! over the game.
 
 mod disc;
+mod marker;
 mod rig;
 mod score;
 
@@ -31,26 +32,36 @@ use std::path::Path;
 const ROOT: &str = "c";
 /// Field units per Skate 3 metre.
 const UNITS: f32 = 100.;
-/// The one long tick a ride's start takes (building the skater).
+/// The long tick a ride's start may take: moving the preloaded skater onto
+/// the room's collision (quick), or building him when the preload failed.
 const START_MS: u32 = 4000;
 /// Sound kept waiting on the stream (frames at 48 kHz): 50 ms.
 const SOUND_AHEAD: usize = 2400;
+/// Where the preloaded skater waits between rides: a floor at the origin.
+const WAITING_FLOOR: f32 = 50.;
 
 enum State {
     Off,
-    /// The ride starts next tick (the long one).
+    /// The ride starts next tick (allowed to be a long one).
     Starting,
-    Riding(Box<Ride>),
+    Riding,
 }
 
-struct Ride {
+/// Skate 3, loaded once (at the game's start) and kept for every ride: a
+/// ride only moves the skater onto the room's collision.
+struct Skate {
     sim: Sim,
     rest: Vec<Mat4>,
-    rig: Option<rig::Rig>,
+    /// Built on the first ride (Sora's skeleton is read in the field).
+    rig: Option<Option<rig::Rig>>,
     /// The skater's sounds (None: silent).
+    audio: Option<SkaterAudio>,
     stream: Option<SkaterStream>,
     /// Skate 3's trick and score display (None: not shown).
     display: Option<ScoreHud>,
+    /// Its pictures, uploaded on the first ride.
+    pictures: Option<score::Pictures>,
+    session: marker::Session,
 }
 
 struct SkateMod {
@@ -60,10 +71,10 @@ struct SkateMod {
     test_start: Option<u64>,
     state: State,
     prepared: bool,
-    /// Skate 3's sounds, decoded once (None: silent rides).
-    audio: Option<SkaterAudio>,
-    /// The trick display's pictures, uploaded on the first ride.
-    pictures: Option<score::Pictures>,
+    /// None until loaded (or when loading failed: the next ride tries again).
+    skate: Option<Box<Skate>>,
+    /// The "ready" line is still to show on the first field tick.
+    greet: bool,
     /// A line on the screen and its ticks left.
     notice: Option<(String, u32)>,
 }
@@ -86,8 +97,8 @@ impl Mod for SkateMod {
             test_start,
             state: State::Off,
             prepared: false,
-            audio: None,
-            pictures: None,
+            skate: None,
+            greet: false,
             notice: None,
         };
         match disc::prepare(Path::new(ROOT)) {
@@ -95,11 +106,16 @@ impl Mod for SkateMod {
             Err(e) => say(&mut m, &e),
         }
         if m.prepared {
-            // Here rather than at a ride's start: it reads the sounds from
-            // the cache, which can take seconds the first time.
-            match SkaterAudio::open(Path::new(ROOT)) {
-                Ok(audio) => m.audio = Some(audio),
-                Err(e) => log::warn(&format!("Skate 3's sounds could not load, rides are silent: {e}")),
+            // The mod starts beside the game (the title screen keeps going),
+            // so everything slow happens here and no ride waits for it.
+            log::info("Preloading Skate 3 (the skater, sounds and trick display)...");
+            match load() {
+                Ok(skate) => {
+                    log::info("Skate 3 is preloaded: rides start at once.");
+                    m.skate = Some(Box::new(skate));
+                    m.greet = true;
+                }
+                Err(e) => log::warn(&format!("Preloading Skate 3 failed (a ride will try again): {e}")),
             }
         }
         Ok(m)
@@ -108,10 +124,19 @@ impl Mod for SkateMod {
     fn tick(&mut self) {
         let field = Field::now();
         let mut left_area = false;
+        let mut hit = false;
+        let mut knocked_out = false;
         for e in events::all() {
-            if matches!(e, Event::AreaChanged { .. }) {
-                left_area = true;
+            match e {
+                Event::AreaChanged { .. } => left_area = true,
+                Event::HitTaken { .. } => hit = true,
+                Event::PlayerKo => knocked_out = true,
+                _ => {}
             }
+        }
+        if self.greet && field.running() {
+            self.greet = false;
+            self.notice = Some(("Skate 3 is ready: press J (or L3) to ride.".into(), 240));
         }
         let pressed = self.ride.pressed() || self.test_start == Some(kh2mod::tick());
         let pushing = self.test_start.is_some_and(|t| kh2mod::tick() > t);
@@ -122,24 +147,30 @@ impl Mod for SkateMod {
                         say(self, "Choose your Skate 3 disc image on the Mods screen (Right), then restart.");
                     } else if kh2mod::tick_budget(START_MS) {
                         self.state = State::Starting;
-                        self.notice = Some(("Getting on the board...".into(), 30));
+                        if self.skate.is_none() {
+                            self.notice = Some(("Getting on the board...".into(), 30));
+                        }
                     }
                 }
             }
-            State::Starting => match start(self.audio.as_mut(), &mut self.pictures) {
-                Ok(ride) => {
+            State::Starting => match start(&mut self.skate) {
+                Ok(()) => {
                     control::lock(true);
-                    say(self, "Skateboarding. Space pushes, WASD steers, arrows flick tricks, J gets off.");
-                    self.state = State::Riding(Box::new(ride));
+                    say(self, "Skateboarding. Space pushes, WASD steers, arrows flick tricks, Tab session marker, J gets off.");
+                    self.state = State::Riding;
                 }
                 Err(e) => say(self, &format!("The skateboard could not start: {e}")),
             },
-            State::Riding(mut ride) => {
-                if pressed || left_area || field.loading() {
+            State::Riding => {
+                let Some(skate) = self.skate.as_deref_mut() else {
+                    stop();
+                    return;
+                };
+                if pressed || left_area || field.loading() || knocked_out {
                     stop();
                 } else if !field.running() {
                     // A menu is open: the ride waits.
-                    self.state = State::Riding(ride);
+                    self.state = State::Riding;
                 } else {
                     if pushing && kh2mod::tick() % 60 == 0 {
                         kh2mod::info!(
@@ -147,13 +178,19 @@ impl Mod for SkateMod {
                             kh2mod::tick(),
                             player::position(),
                             player::yaw(),
-                            ride.sim.state()
+                            skate.sim.state()
                         );
                     }
-                    match step(&mut ride, self.audio.as_mut(), self.pictures.as_ref(), pushing) {
-                        Ok(()) => self.state = State::Riding(ride),
+                    if hit {
+                        // An enemy's blow: the skater bails, as from a hard knock.
+                        skate.sim.knock_down();
+                    }
+                    match step(skate, pushing) {
+                        Ok(()) => self.state = State::Riding,
                         Err(e) => {
                             stop();
+                            // The sim stopped for good: load it again next ride.
+                            self.skate = None;
                             say(self, &format!("The skateboard stopped: {e}"));
                         }
                     }
@@ -170,15 +207,49 @@ impl Mod for SkateMod {
     }
 
     fn stop(&mut self) {
-        if matches!(self.state, State::Riding(_)) {
+        if matches!(self.state, State::Riding) {
             stop();
         }
     }
 }
 
-/// Builds the skater on the room's collision at Sora's place and facing,
-/// with Skate 3's sounds and trick display.
-fn start(audio: Option<&mut SkaterAudio>, pictures: &mut Option<score::Pictures>) -> Result<Ride, String> {
+/// Loads Skate 3: the skater (on a floor where he waits for a ride), the
+/// sounds and the trick display.
+fn load() -> Result<Skate, String> {
+    let w = WAITING_FLOOR;
+    let terrain = SimTerrain::Host {
+        triangles: vec![
+            [[-w, 0., -w], [-w, 0., w], [w, 0., w]],
+            [[-w, 0., -w], [w, 0., w], [w, 0., -w]],
+        ],
+        spawn: [0., 0., 0.],
+        heading: 0.,
+    };
+    let sim = Sim::load_with(Path::new(ROOT), terrain, Difficulty::default())?;
+    let rest = rider_bones(&sim);
+    let audio = match SkaterAudio::open(Path::new(ROOT)) {
+        Ok(audio) => Some(audio),
+        Err(e) => {
+            log::warn(&format!("Skate 3's sounds could not load, rides are silent: {e}"));
+            None
+        }
+    };
+    let display = score::load(&Path::new(ROOT).join("private/hud"), &sim);
+    Ok(Skate {
+        sim,
+        rest,
+        rig: None,
+        stream: audio.as_ref().map(SkaterAudio::stream),
+        audio,
+        display,
+        pictures: None,
+        session: marker::Session::default(),
+    })
+}
+
+/// Puts the skater on the room's collision at Sora's place and facing
+/// (loading Skate 3 first if the preload did not).
+fn start(skate: &mut Option<Box<Skate>>) -> Result<(), String> {
     let metres = |v: Vec3| (v / UNITS).to_array();
     let triangles: Vec<[[f32; 3]; 3]> = world::triangles()
         .into_iter()
@@ -187,33 +258,38 @@ fn start(audio: Option<&mut SkaterAudio>, pictures: &mut Option<score::Pictures>
     if triangles.is_empty() {
         return Err("this room has no collision".into());
     }
-    let terrain = SimTerrain::Host {
-        triangles,
-        spawn: metres(Vec3::from_array(player::position())),
-        heading: player::yaw(),
-    };
-    let sim = Sim::load_with(Path::new(ROOT), terrain, Difficulty::default())?;
-    let rest = rider_bones(&sim);
-    let bind: Vec<Mat4> = player::rest_bones().iter().map(Mat4::from_cols_array).collect();
-    let rig = rig::Rig::new(bind, player::bone_parents());
-    if rig.is_none() {
-        log::warn("Sora's skeleton is not the one the bone map was made for: he rides in his own pose.");
+    if skate.is_none() {
+        *skate = Some(Box::new(load()?));
     }
-    let stream = audio.and_then(|audio| match audio.restart() {
-        Ok(()) => Some(audio.stream()),
-        Err(e) => {
-            log::warn(&format!("Skate 3's sounds could not start, this ride is silent: {e}"));
-            None
+    let Some(skate) = skate.as_deref_mut() else {
+        return Err("Skate 3 is not loaded".into());
+    };
+    skate.sim.relocate(&triangles, metres(Vec3::from_array(player::position())), player::yaw())?;
+    skate.session.clear();
+    if skate.rig.is_none() {
+        let bind: Vec<Mat4> = player::rest_bones().iter().map(Mat4::from_cols_array).collect();
+        let rig = rig::Rig::new(bind, player::bone_parents());
+        if rig.is_none() {
+            log::warn("Sora's skeleton is not the one the bone map was made for: he rides in his own pose.");
         }
-    });
-    let display = score::start(&Path::new(ROOT).join("private/hud"), &sim, pictures);
-    Ok(Ride {
-        sim,
-        rest,
-        rig,
-        stream,
-        display,
-    })
+        skate.rig = Some(rig);
+    }
+    if let Some(display) = &mut skate.display
+        && let Err(e) = display.reset(&skate.sim)
+    {
+        log::warn(&format!("Skate 3's trick display could not start over: {e}"));
+        skate.display = None;
+    }
+    if let (Some(display), None) = (&skate.display, &skate.pictures) {
+        match score::Pictures::upload(&Path::new(ROOT).join("private/hud"), display) {
+            Ok(p) => skate.pictures = Some(p),
+            Err(e) => {
+                log::warn(&format!("Skate 3's trick display could not load: {e}"));
+                skate.display = None;
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Gets off: Sora, the camera and his pose go back to the game.
@@ -223,32 +299,39 @@ fn stop() {
     camera::release();
 }
 
-/// One 60 Hz step of the ride.
-fn step(
-    ride: &mut Ride,
-    audio: Option<&mut SkaterAudio>,
-    pictures: Option<&score::Pictures>,
-    test_push: bool,
-) -> Result<(), String> {
+/// One 60 Hz step of the ride (or of the session marker menu, which holds
+/// the ride still).
+fn step(skate: &mut Skate, test_push: bool) -> Result<(), String> {
     let [l, t, r, b] = hud::canvas();
-    ride.sim.set_camera_aspect_ratio((r - l) / (b - t).max(1.));
-    let mut pad = read_pad();
-    if test_push {
-        // Push every other half second and lean right a little.
-        if (kh2mod::tick() / 30) % 2 == 0 {
-            pad.buttons |= 0x1000;
+    skate.sim.set_camera_aspect_ratio((r - l) / (b - t).max(1.));
+    let ask = skate.session.input();
+    if let Some(ask) = ask {
+        skate.session.apply(ask, &mut skate.sim);
+    }
+    let paused = skate.session.menu_open();
+    if !paused {
+        let mut pad = read_pad();
+        if test_push {
+            // Push every other half second and lean right a little.
+            if (kh2mod::tick() / 30) % 2 == 0 {
+                pad.buttons |= 0x1000;
+            }
+            pad.left = [6000, 20000];
         }
-        pad.left = [6000, 20000];
+        skate.sim.tick(Some(pad), true)?;
+        if let (Some(audio), Some(stream)) = (&mut skate.audio, &mut skate.stream) {
+            audio.tick(&skate.sim);
+            play(stream);
+        }
     }
-    ride.sim.tick(Some(pad), true)?;
-    if let (Some(audio), Some(stream)) = (audio, &mut ride.stream) {
-        audio.tick(&ride.sim);
-        play(stream);
+    if let (Some(display), Some(pictures)) = (&mut skate.display, &skate.pictures) {
+        if paused {
+            score::show(display, pictures);
+        } else {
+            score::step(display, &skate.sim, pictures);
+        }
     }
-    if let (Some(display), Some(pictures)) = (&mut ride.display, pictures) {
-        score::step(display, &ride.sim, pictures);
-    }
-    let root = ride.sim.skater_root();
+    let root = skate.sim.skater_root();
     let at = root.translation * UNITS;
     let forward = root.rotation * Vec3::Z;
     let yaw = forward.x.atan2(forward.z);
@@ -256,19 +339,20 @@ fn step(
     control::set_yaw(yaw);
     // The rider's pose on Sora, in his root's space (his root turns by yaw
     // only; the rider's pitch and roll go into the bones).
-    if let Some(rig) = &ride.rig {
-        let bones = rider_bones(&ride.sim);
-        if let Some(pose) = rig.pose(&bones, &ride.rest) {
+    if let Some(Some(rig)) = &skate.rig {
+        let bones = rider_bones(&skate.sim);
+        if let Some(pose) = rig.pose(&bones, &skate.rest) {
             let lean = Mat4::from_quat(Quat::from_rotation_y(-yaw) * root.rotation);
             let pose: Vec<[f32; 16]> = pose.iter().map(|m| (lean * *m).to_cols_array()).collect();
             control::set_pose(&pose);
         }
     }
-    if let Some((mut view, fov)) = ride.sim.camera() {
+    if let Some((mut view, fov)) = skate.sim.camera() {
         view.translation *= UNITS;
         camera::set_matrix(&view.to_matrix().to_cols_array(), fov);
     }
-    hud::text(40., 680., 18., Color(255, 255, 255, 200), "Skate 3: Space push, WASD steer, arrows flick, J get off");
+    skate.session.draw();
+    hud::text(40., 680., 18., Color(255, 255, 255, 200), "Skate 3: Space push, WASD steer, arrows flick, Tab session marker, J get off");
     Ok(())
 }
 
@@ -332,7 +416,6 @@ fn read_pad() -> XboxState {
         (Button::Left, 0x0004),
         (Button::Right, 0x0008),
         (Button::Start, 0x0010),
-        (Button::Select, 0x0020),
         (Button::R3, 0x0080),
         (Button::L1, 0x0100),
         (Button::R1, 0x0200),

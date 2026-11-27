@@ -102,6 +102,27 @@ pub(super) fn check_after_physics(
         grind_normal: skater.trajectory.selector.grind_normal(),
     };
     let state = skater.player_state.current();
+    if std::mem::take(&mut skater.knock_down)
+        && matches!(
+            state,
+            PhysicalStateId::PhysicsGround
+                | PhysicalStateId::SlideGround
+                | PhysicalStateId::RevertGround
+                | PhysicalStateId::GroundAnimation
+                | PhysicalStateId::PhysicsAir
+                | PhysicalStateId::PhysicsAirSecondary
+                | PhysicalStateId::KnownAir
+                | PhysicalStateId::GrindBoardslide
+                | PhysicalStateId::GrindFiftyFifty
+                | PhysicalStateId::GrindTipslide
+                | PhysicalStateId::GrindFiveO
+                | PhysicalStateId::GrindBackslash
+                | PhysicalStateId::GrindDarkslide
+        )
+    {
+        // Reason 0: contact force past what the skater can take (common::force).
+        skater.wipeout.state.request(0, 0.0);
+    }
     match state {
         PhysicalStateId::FootPlant | PhysicalStateId::HandPlant => {
             let frame = observations.frame()?;

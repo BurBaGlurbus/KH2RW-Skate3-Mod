@@ -54,6 +54,20 @@ pub struct Sim {
     pub(crate) audio_step: f32,
 }
 
+/// A place to come back to (Skate 3's session marker): the board's frame when it was placed.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Marker {
+    /// Teleport target rows: right, up, at, translation (native Y-up metres).
+    target: [[f32; 4]; 4],
+}
+
+impl Marker {
+    /// Where the board was (native Y-up metres).
+    pub fn position(&self) -> Vec3 {
+        Vec3::new(self.target[3][0], self.target[3][1], self.target[3][2])
+    }
+}
+
 /// One bone of the published skater pose.
 #[derive(Clone, Copy, Debug)]
 pub struct BonePose {
@@ -267,6 +281,55 @@ impl Sim {
                 frame.field_of_view_degrees.to_radians(),
             )
         })
+    }
+
+    /// Moves the ride onto new host collision (metres, Y up) at a wheel-ground `spawn` point
+    /// facing `heading`, as [`Sim::load_with`] with [`SimTerrain::Host`] would start it, but
+    /// keeping everything else loaded: the next [`Sim::tick`] teleports the skater there
+    /// (on the board, reset).
+    pub fn relocate(
+        &mut self,
+        triangles: &[[[f32; 3]; 3]],
+        spawn: [f32; 3],
+        heading: f32,
+    ) -> Result<(), String> {
+        let v = |p: [f32; 3]| skate_core::math::Vector3::new(p[0], p[1], p[2]);
+        let triangles: Vec<_> = triangles.iter().map(|t| t.map(v)).collect();
+        self.physics.set_host_world(&triangles)?;
+        let target = self.physics.host_spawn(v(spawn), heading);
+        self.skater.travel_to(target)
+    }
+
+    /// Skate 3's session marker, Place Marker: the board's frame now, while it rolls on the
+    /// ground (None in the air, grinding, off the board or bailing: retail's marker error).
+    pub fn marker(&self) -> Option<Marker> {
+        use PhysicalStateId as S;
+        if !matches!(
+            self.state(),
+            S::PhysicsGround | S::SlideGround | S::RevertGround | S::GroundAnimation
+        ) {
+            return None;
+        }
+        let deck = self.physics.board.part_transforms()[BodyId::Deck.index()];
+        let mut target = [[0.0; 4]; 4];
+        for (row, column) in target[..3].iter_mut().zip(deck.basis.columns) {
+            row[..3].copy_from_slice(&column);
+        }
+        let p = deck.translation;
+        target[3] = [p.x, p.y, p.z, 0.0];
+        Some(Marker { target })
+    }
+
+    /// Go To Marker: the next [`Sim::tick`] teleports the skater, on the board, to `marker`.
+    pub fn go_to(&mut self, marker: Marker) -> Result<(), String> {
+        self.skater.travel_to(marker.target)
+    }
+
+    /// The skater was hit (by the host's world: an enemy's blow): on the board, the next
+    /// [`Sim::tick`] wipes him out as a too-hard collision does. Off the board or already
+    /// bailing, nothing changes.
+    pub fn knock_down(&mut self) {
+        self.skater.knock_down = true;
     }
 
     /// The camera's aspect ratio input (skate-game sets it from the window).

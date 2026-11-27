@@ -30,4 +30,4 @@ mod skate_world;
 mod skater_animation;
 
 pub use difficulty::Difficulty;
-pub use host::{BonePose, PhysicalStateId, Sim, SimTerrain, XboxState};
+pub use host::{BonePose, Marker, PhysicalStateId, Sim, SimTerrain, XboxState};
