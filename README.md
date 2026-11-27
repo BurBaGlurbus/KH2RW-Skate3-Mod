@@ -89,6 +89,11 @@ GitHub/
   KH2RW-Skate3-Mod/    this repository
 ```
 
+On Windows, double-click **`build.bat`** (or run `build.bat -Install "<mods dir>"` to
+also copy the mod into the game's mods folder). It finds clang in `WASM_CLANG`, LLVM's
+`C:\Program Files\LLVM`, the Android NDK under `%LOCALAPPDATA%\Android\Sdk\ndk`, or the
+`PATH`, then runs `pack.ps1`:
+
 ```powershell
 $env:WASM_CLANG = "C:\path\to\clang.exe"
 .\pack.ps1                       # out\skate3-ride.kh2mod
