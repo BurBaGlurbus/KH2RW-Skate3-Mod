@@ -1887,6 +1887,7 @@ dependencies = [
  "sha2",
  "skate-data",
  "skate-vfs",
+ "skate-xma",
 ]
 
 [[package]]
@@ -1917,6 +1918,10 @@ dependencies = [
 
 [[package]]
 name = "skate-vfs"
+version = "0.1.0"
+
+[[package]]
+name = "skate-xma"
 version = "0.1.0"
 
 [[package]]

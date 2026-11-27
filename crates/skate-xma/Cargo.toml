@@ -1,0 +1,10 @@
+[package]
+name = "skate-xma"
+version.workspace = true
+edition.workspace = true
+license = "GPL-3.0-only"
+publish = false
+description = "EA-XMA (Skate 3's EAAudioCore XMA2) to PCM, in safe Rust for WebAssembly: FFmpeg's XMA2 decoder and vgmstream's EA-XMA handling ported"
+
+[lints]
+workspace = true

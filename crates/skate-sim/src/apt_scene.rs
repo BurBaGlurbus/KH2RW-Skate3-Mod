@@ -73,6 +73,7 @@ impl ShapeSource for Shapes {
         self.get(&character).map(Vec::as_slice)
     }
 }
+#[derive(Clone)]
 pub struct Draw {
     /// Texture key ("" for solid units: draw the colour only).
     pub texture: String,
