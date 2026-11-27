@@ -222,6 +222,18 @@ impl Sim {
         affine(self.physics.board.part_transforms()[BodyId::Deck.index()])
     }
 
+    /// The board's seven rigid bodies in world space (native Y-up metres), in
+    /// [`BodyId::ORDER`]: four wheels, two trucks, the deck.
+    pub fn board_parts(&self) -> [Transform; 7] {
+        self.physics.board.part_transforms().map(affine)
+    }
+
+    /// How many tricks the scoring has announced (as the trick display
+    /// shows them) since the sim loaded; it counts up by one per new trick.
+    pub fn tricks(&self) -> u32 {
+        self.skater.scoring.trick_seq
+    }
+
     /// Skater animation root (`animation_to_world`), what skate-game puts on
     /// its `PlayerRoot` entity.
     pub fn skater_root(&self) -> Transform {

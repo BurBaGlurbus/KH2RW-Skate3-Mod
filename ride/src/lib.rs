@@ -14,6 +14,7 @@
 //! play on the mod's stream, and Skate 3's trick and score display is drawn
 //! over the game.
 
+mod board;
 mod disc;
 mod marker;
 mod rig;
@@ -62,6 +63,8 @@ struct Skate {
     /// Its pictures, uploaded on the first ride.
     pictures: Option<score::Pictures>,
     session: marker::Session,
+    /// KH2's skateboard on Skate 3's, and its hits on enemies.
+    board: board::Board,
 }
 
 struct SkateMod {
@@ -244,6 +247,7 @@ fn load() -> Result<Skate, String> {
         display,
         pictures: None,
         session: marker::Session::default(),
+        board: board::Board::default(),
     })
 }
 
@@ -266,6 +270,7 @@ fn start(skate: &mut Option<Box<Skate>>) -> Result<(), String> {
     };
     skate.sim.relocate(&triangles, metres(Vec3::from_array(player::position())), player::yaw())?;
     skate.session.clear();
+    skate.board.start(&skate.sim);
     if skate.rig.is_none() {
         let bind: Vec<Mat4> = player::rest_bones().iter().map(Mat4::from_cols_array).collect();
         let rig = rig::Rig::new(bind, player::bone_parents());
@@ -323,7 +328,9 @@ fn step(skate: &mut Skate, test_push: bool) -> Result<(), String> {
             audio.tick(&skate.sim);
             play(stream);
         }
+        skate.board.strike(&skate.sim);
     }
+    skate.board.draw(&skate.sim);
     if let (Some(display), Some(pictures)) = (&mut skate.display, &skate.pictures) {
         if paused {
             score::show(display, pictures);
