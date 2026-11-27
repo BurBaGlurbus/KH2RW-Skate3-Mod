@@ -159,8 +159,24 @@ impl Mod for SkateMod {
             State::Starting => match start(&mut self.skate) {
                 Ok(()) => {
                     control::lock(true);
-                    say(self, "Skateboarding. Space pushes, WASD steers, arrows flick tricks, Tab session marker, J gets off.");
-                    self.state = State::Riding;
+                    // The first step after getting on is the slow one (the
+                    // skater's graphs and sounds warm up): take it now, in
+                    // this tick's long budget, not in the next 20 ms tick.
+                    let warm = match self.skate.as_deref_mut() {
+                        Some(skate) => step(skate, pushing),
+                        None => Err("Skate 3 is not loaded".into()),
+                    };
+                    match warm {
+                        Ok(()) => {
+                            say(self, "Skateboarding. Space pushes, WASD steers, arrows flick tricks, Tab session marker, J gets off.");
+                            self.state = State::Riding;
+                        }
+                        Err(e) => {
+                            stop();
+                            self.skate = None;
+                            say(self, &format!("The skateboard could not start: {e}"));
+                        }
+                    }
                 }
                 Err(e) => say(self, &format!("The skateboard could not start: {e}")),
             },
