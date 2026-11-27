@@ -2,7 +2,7 @@
   "name": "Skate 3 Riding",
   "author": "KH2 Re:Written",
   "version": "0.1",
-  "description": "Press J (or L3) in the field to ride Skate 3's skateboard as Sora, with Skate 3's physics, animations, camera, skater sounds and trick display, read from your own Skate 3 disc image.\nSora rides KH2's own skateboard, and tricks hit enemies.\nSpace pushes, WASD steers, arrows flick tricks, Tab opens the session marker, J gets off.",
+  "description": "Press J (or L3) in the field to ride Skate 3's skateboard as Sora, with Skate 3's physics, animations, camera, skater sounds and trick display, read from your own Skate 3 disc image.\nSora rides his Keyblade as the board, and tricks hit enemies.\nSpace pushes, WASD steers, arrows flick tricks, Tab opens the session marker, J gets off.",
   "code": "mod.wasm",
   "api": 1,
   "license": "GPL-3.0-only",

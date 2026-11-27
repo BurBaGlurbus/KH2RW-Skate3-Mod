@@ -11,7 +11,7 @@ need your own legally obtained Skate 3 Xbox 360 disc image (`.iso`).
 
 Press **J** (or **L3**) in the field and Sora rides Skate 3's skateboard: Skate 3's own
 skater physics, animation graphs and gameplay camera, running on the room's collision.
-Sora follows the rider and takes the rider's pose on KH2's own skateboard, Skate 3's
+Sora follows the rider and takes the rider's pose, riding his own Keyblade as the board; Skate 3's
 skater sounds play, and Skate 3's trick and score display shows the tricks and the line's
 score. Tricks into enemies hit them, and an enemy's hit makes Sora bail. **J** again, or
 leaving the area, gets off.
@@ -66,11 +66,13 @@ every ride starts at once.
   score and multiplier) run by skate-sim's APT player and drawn on the HUD canvas in its
   1280 x 720 layout. Its colour transforms are drawn exactly: texture times the multiply
   colour, then a white copy of the texture coloured by the add term, added.
-- **The board is KH2's own** (`F_TT010`, Twilight Town's skateboard), drawn by the game
-  on Skate 3's deck and stretched to Skate 3's board (0.82 m long, wheels where Skate 3's
-  are), so the rider's feet stand on its deck.
-- **Needs the game's newer mod API**: the `attack` and `models` permissions and the
-  preload panel (KH2FinalRewrite branch `mod-api-models-attacks`).
+- **The board is Sora's Keyblade**: the game's own model of the Keyblade he has drawn
+  (Kingdom Key, `W_EX010`, or the one equipped), laid flat along Skate 3's deck at its
+  real size with the tip at the nose and its top where the rider's feet stand. The
+  Keyblade in his hand and the command menu are hidden while he skates.
+- **Needs the game's newer mod API**: the `attack` and `models` permissions, `hud::hide`,
+  `control::hide_weapon`, `player::weapon_model` and the preload panel (KH2FinalRewrite
+  branch `mod-api-models-attacks`).
 - The bone map from the rider to Sora is the one the rewrite used (P_EX100); fingers and
   face are not retargeted.
 
