@@ -86,6 +86,12 @@ impl SkaterAudio {
     /// Missing optional parts are logged and stay silent, as in skate-game; a missing manifest,
     /// project or MixMap file is an error.
     pub fn load(asset_root: &Path, _sim: &Sim) -> Result<SkaterAudio, String> {
+        Self::open(asset_root)
+    }
+
+    /// [`SkaterAudio::load`] without a [`Sim`] (it reads none of the sim's state), so a host can
+    /// decode the sounds once, before any ride, and [`SkaterAudio::restart`] it for each ride.
+    pub fn open(asset_root: &Path) -> Result<SkaterAudio, String> {
         static DSP: std::sync::Once = std::sync::Once::new();
         let library = Library::load(asset_root)?;
         // Which compiled copy of the DSP loops runs (hardware FMA or plain; same output bits): chosen
@@ -100,6 +106,18 @@ impl SkaterAudio {
             cuts: Cuts::default(),
             listener: Transform::default(),
         })
+    }
+
+    /// Starts the runtime over for a new ride (no voices, cues or listener carried over), keeping
+    /// the decoded sounds. Handles taken before keep the old runtime: take a new
+    /// [`SkaterAudio::stream`].
+    pub fn restart(&mut self) -> Result<(), String> {
+        self.native = native::Native::start(&self.library)?;
+        self.cues = skate_events::Cues::default();
+        self.seen = skate_events::Seen::default();
+        self.cuts = Cuts::default();
+        self.listener = Transform::default();
+        Ok(())
     }
 
     /// The audio work of one physics step: call once after each successful [`Sim::tick`].

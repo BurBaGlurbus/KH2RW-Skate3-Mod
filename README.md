@@ -11,8 +11,9 @@ need your own legally obtained Skate 3 Xbox 360 disc image (`.iso`).
 
 Press **J** (or **L3**) in the field and Sora rides Skate 3's skateboard: Skate 3's own
 skater physics, animation graphs and gameplay camera, running on the room's collision.
-Sora follows the rider and takes the rider's pose. **J** again, or leaving the area, gets
-off.
+Sora follows the rider and takes the rider's pose, Skate 3's skater sounds play, and
+Skate 3's trick and score display shows the tricks and the line's score. **J** again, or
+leaving the area, gets off.
 
 | Keyboard | Pad | Skate 3 |
 | --- | --- | --- |
@@ -31,22 +32,27 @@ off.
 2. On the title screen open **MODS**, select **Skate 3 Riding**, press **Right** and
    choose your Skate 3 Xbox 360 disc image (`.iso`). (On Linux or Android, write its path
    into `mods.json`, as the game's modding tutorial shows.)
-3. Restart the game. The first start reads the disc and prepares about 160 MB into the
-   mod's cache (`<data folder>/mod-cache/skate3-ride`); later starts skip this.
+3. Restart the game. The first start reads the disc and prepares about 340 MB into the
+   mod's cache (`<data folder>/mod-cache/skate3-ride`; about 170 MB of it is the decoded
+   sounds); later starts skip this. Each start then loads the sounds from the cache once.
 
 ## What it does and does not do
 
 - Riding, pushing, steering, tricks the simulation knows, walls of the room: from
   Skate 3's engine as SK8-ENGINE/skate-3-rust-engine (`2e16697`) rebuilt it.
-- Getting on takes one long tick (about a second: the skater is built), so the game
-  pauses briefly.
+- Getting on takes one long tick (the skater is built), so the game pauses briefly.
+- **Sound**: Skate 3's own audio runtime for the skater (its AEMS patches, MixMap, wheel
+  and grain rolling beds), fed by the simulation and played on the mod's 48 kHz stream.
+  The disc's sounds are EA-XMA; `crates/skate-xma` decodes them in safe Rust (FFmpeg's
+  XMA2 decoder and vgmstream's EA layout, ported), so the setup runs no program. Checked
+  against FFmpeg on all 7,434 of the disc's streams: every sample within one step of
+  PCM16 (the MDCT's rounding order differs).
+- **Trick and score display**: Skate 3's `trickdisplay` movie (trick names, the line's
+  score and multiplier) run by skate-sim's APT player and drawn on the HUD canvas in its
+  1280 x 720 layout. Its colour transforms are drawn exactly: texture times the multiply
+  colour, then a white copy of the texture coloured by the add term, added.
 - **No board is drawn.** Host API v1 cannot draw a model, so Sora rides an invisible
   board. (The old built-in version drew his Keyblade as the board.)
-- **No sound.** Skate 3's sounds are EA-XMA; the old built-in version converted them by
-  running vgmstream, a separate program. A code mod cannot start programs, and there is
-  no Rust decoder for them here, so the ride is silent. The mod could play them through
-  the host API's sound stream once a WebAssembly-safe decoder exists.
-- No score HUD (Skate 3's trick display); the skater's simulation runs without it.
 - The bone map from the rider to Sora is the one the rewrite used (P_EX100); fingers and
   face are not retargeted.
 
@@ -79,6 +85,8 @@ $env:WASM_CLANG = "C:\path\to\clang.exe"
   `vendor/skate-engine/UPSTREAM-README.md`). Its test fixtures are left out.
 - The rewrite's bone retarget and disc image reader: Kingdom Hearts II Re:Written
   (Apache-2.0).
+- The EA-XMA decoder (`crates/skate-xma`) ports FFmpeg's `wmaprodec.c` XMA2 decoder
+  (LGPL-2.1-or-later) and vgmstream's EA SNR handling (`ea_eaac.c`, ISC).
 - Skate 3 belongs to Electronic Arts; Kingdom Hearts to Square Enix and Disney. Neither
   game's files are here.
 
@@ -86,16 +94,18 @@ $env:WASM_CLANG = "C:\path\to\clang.exe"
 
 | Folder | What | License |
 | --- | --- | --- |
-| `ride/` | the mod: getting on and off, input, the rider's pose on Sora, the camera | GPL-3.0-only |
+| `ride/` | the mod: getting on and off, input, the rider's pose on Sora, the camera, sound, the trick display (`score.rs`) | GPL-3.0-only |
 | `ride/src/rig.rs` | rider-to-Sora bone retarget, from the rewrite's removed `skate_rig.rs` | Apache-2.0 origin, here GPL-3.0-only |
 | `crates/skate-sim`, `crates/skate-disc` | the Skate 3 simulation and disc setup, as the rewrite carried them before T767 | GPL-3.0-only |
 | `crates/skate-source` | the rewrite's Xbox 360 disc image reader | Apache-2.0 origin |
 | `crates/skate-vfs` | the engine's file reads, sent to the mod's cache | GPL-3.0-only |
+| `crates/skate-xma` | EA-XMA to PCM16: FFmpeg's XMA2 / WMA Pro decoder and vgmstream's EA SNR layout, in safe Rust | GPL-3.0-only (ports FFmpeg, LGPL-2.1-or-later, and vgmstream, ISC) |
 | `vendor/skate-engine` | skate-core, skate-data, skate-dynamics, skate-audio, skate-audio-fma at `2e16697`, their file reads sent through `skate-vfs` | GPL-3.0-only (its `LICENSE`) |
 
 Changes against upstream: every file read the riding needs goes through `skate-vfs`
 (a code mod has no file system); skate-disc's preparation writes into the cache directly
-(no staging folder, the marker written last).
+(no staging folder, the marker written last), and prepares the trick display and the
+sounds too, decoding EA-XMA with `skate-xma` instead of running vgmstream.
 
 ## Test hook
 

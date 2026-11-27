@@ -7,7 +7,6 @@ use crate::{DiscFiles, Error, sha256_hex};
 use binary::bad;
 use json::{J, Obj, dumps, py_strip};
 use std::collections::HashMap;
-use std::fs;
 use std::path::{Path, PathBuf};
 
 pub mod actions;
@@ -318,18 +317,17 @@ pub fn prepare_hud(
     }
 
     let root = out.join(INSTALL_DIR);
+    // Through skate_vfs (the code mod's cache); the manifest goes last, so
+    // a run cut short has no manifest and is made again.
     let write = |relative: &Path, bytes: &[u8]| -> Result<(), Error> {
-        let target = root.join(relative);
-        if let Some(parent) = target.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        fs::write(target, bytes)?;
+        skate_vfs::write(root.join(relative), bytes)?;
         Ok(())
     };
-    write(Path::new(MANIFEST), manifest.as_bytes())?;
+    skate_vfs::remove(root.join(MANIFEST))?;
     for (path, bytes) in payloads {
         write(&path, bytes)?;
     }
+    write(Path::new(MANIFEST), manifest.as_bytes())?;
     Ok(())
 }
 

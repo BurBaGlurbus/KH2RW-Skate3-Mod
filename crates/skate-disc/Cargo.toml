@@ -9,6 +9,7 @@ description = "Skate 3's core asset setup in Rust: BIG/chunkref/RefPack, AttribS
 
 [dependencies]
 skate-vfs = { path = "../skate-vfs" }
+skate-xma = { path = "../skate-xma" }
 flate2 = "=1.1.10"
 serde_json.workspace = true
 sha2.workspace = true

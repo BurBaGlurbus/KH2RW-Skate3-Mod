@@ -9,14 +9,21 @@
 //! own collision. Skate 3's simulation steps each tick, Sora follows the
 //! rider's root and takes the rider's pose, and Skate 3's gameplay camera
 //! takes the view. J again, or leaving the area, gets off.
+//!
+//! Skate 3's own sounds for the skater (its audio runtime, fed by the sim)
+//! play on the mod's stream, and Skate 3's trick and score display is drawn
+//! over the game.
 
 mod disc;
 mod rig;
+mod score;
 
 use bevy::math::{Mat4, Quat, Vec3};
 use kh2mod::input::{Axis, Binding, Button, Key};
 use kh2mod::prelude::*;
-use kh2mod::{camera, control, world};
+use kh2mod::{camera, control, sound, world};
+use skate_sim::host_audio::{SkaterAudio, SkaterStream};
+use skate_sim::host_hud::ScoreHud;
 use skate_sim::{Difficulty, Sim, SimTerrain, XboxState};
 use std::path::Path;
 
@@ -26,6 +33,8 @@ const ROOT: &str = "c";
 const UNITS: f32 = 100.;
 /// The one long tick a ride's start takes (building the skater).
 const START_MS: u32 = 4000;
+/// Sound kept waiting on the stream (frames at 48 kHz): 50 ms.
+const SOUND_AHEAD: usize = 2400;
 
 enum State {
     Off,
@@ -38,6 +47,10 @@ struct Ride {
     sim: Sim,
     rest: Vec<Mat4>,
     rig: Option<rig::Rig>,
+    /// The skater's sounds (None: silent).
+    stream: Option<SkaterStream>,
+    /// Skate 3's trick and score display (None: not shown).
+    display: Option<ScoreHud>,
 }
 
 struct SkateMod {
@@ -47,6 +60,10 @@ struct SkateMod {
     test_start: Option<u64>,
     state: State,
     prepared: bool,
+    /// Skate 3's sounds, decoded once (None: silent rides).
+    audio: Option<SkaterAudio>,
+    /// The trick display's pictures, uploaded on the first ride.
+    pictures: Option<score::Pictures>,
     /// A line on the screen and its ticks left.
     notice: Option<(String, u32)>,
 }
@@ -69,11 +86,21 @@ impl Mod for SkateMod {
             test_start,
             state: State::Off,
             prepared: false,
+            audio: None,
+            pictures: None,
             notice: None,
         };
         match disc::prepare(Path::new(ROOT)) {
             Ok(()) => m.prepared = true,
             Err(e) => say(&mut m, &e),
+        }
+        if m.prepared {
+            // Here rather than at a ride's start: it reads the sounds from
+            // the cache, which can take seconds the first time.
+            match SkaterAudio::open(Path::new(ROOT)) {
+                Ok(audio) => m.audio = Some(audio),
+                Err(e) => log::warn(&format!("Skate 3's sounds could not load, rides are silent: {e}")),
+            }
         }
         Ok(m)
     }
@@ -99,7 +126,7 @@ impl Mod for SkateMod {
                     }
                 }
             }
-            State::Starting => match start() {
+            State::Starting => match start(self.audio.as_mut(), &mut self.pictures) {
                 Ok(ride) => {
                     control::lock(true);
                     say(self, "Skateboarding. Space pushes, WASD steers, arrows flick tricks, J gets off.");
@@ -123,7 +150,7 @@ impl Mod for SkateMod {
                             ride.sim.state()
                         );
                     }
-                    match step(&mut ride, pushing) {
+                    match step(&mut ride, self.audio.as_mut(), self.pictures.as_ref(), pushing) {
                         Ok(()) => self.state = State::Riding(ride),
                         Err(e) => {
                             stop();
@@ -149,8 +176,9 @@ impl Mod for SkateMod {
     }
 }
 
-/// Builds the skater on the room's collision at Sora's place and facing.
-fn start() -> Result<Ride, String> {
+/// Builds the skater on the room's collision at Sora's place and facing,
+/// with Skate 3's sounds and trick display.
+fn start(audio: Option<&mut SkaterAudio>, pictures: &mut Option<score::Pictures>) -> Result<Ride, String> {
     let metres = |v: Vec3| (v / UNITS).to_array();
     let triangles: Vec<[[f32; 3]; 3]> = world::triangles()
         .into_iter()
@@ -171,7 +199,21 @@ fn start() -> Result<Ride, String> {
     if rig.is_none() {
         log::warn("Sora's skeleton is not the one the bone map was made for: he rides in his own pose.");
     }
-    Ok(Ride { sim, rest, rig })
+    let stream = audio.and_then(|audio| match audio.restart() {
+        Ok(()) => Some(audio.stream()),
+        Err(e) => {
+            log::warn(&format!("Skate 3's sounds could not start, this ride is silent: {e}"));
+            None
+        }
+    });
+    let display = score::start(&Path::new(ROOT).join("private/hud"), &sim, pictures);
+    Ok(Ride {
+        sim,
+        rest,
+        rig,
+        stream,
+        display,
+    })
 }
 
 /// Gets off: Sora, the camera and his pose go back to the game.
@@ -182,7 +224,12 @@ fn stop() {
 }
 
 /// One 60 Hz step of the ride.
-fn step(ride: &mut Ride, test_push: bool) -> Result<(), String> {
+fn step(
+    ride: &mut Ride,
+    audio: Option<&mut SkaterAudio>,
+    pictures: Option<&score::Pictures>,
+    test_push: bool,
+) -> Result<(), String> {
     let [l, t, r, b] = hud::canvas();
     ride.sim.set_camera_aspect_ratio((r - l) / (b - t).max(1.));
     let mut pad = read_pad();
@@ -194,6 +241,13 @@ fn step(ride: &mut Ride, test_push: bool) -> Result<(), String> {
         pad.left = [6000, 20000];
     }
     ride.sim.tick(Some(pad), true)?;
+    if let (Some(audio), Some(stream)) = (audio, &mut ride.stream) {
+        audio.tick(&ride.sim);
+        play(stream);
+    }
+    if let (Some(display), Some(pictures)) = (&mut ride.display, pictures) {
+        score::step(display, &ride.sim, pictures);
+    }
     let root = ride.sim.skater_root();
     let at = root.translation * UNITS;
     let forward = root.rotation * Vec3::Z;
@@ -216,6 +270,19 @@ fn step(ride: &mut Ride, test_push: bool) -> Result<(), String> {
     }
     hud::text(40., 680., 18., Color(255, 255, 255, 200), "Skate 3: Space push, WASD steer, arrows flick, J get off");
     Ok(())
+}
+
+/// Tops the mod's stream up to [`SOUND_AHEAD`] frames of the skater's
+/// sounds (about one tick's worth at 60 ticks a second; more after a slow
+/// tick, none while enough is waiting).
+fn play(stream: &mut SkaterStream) {
+    let frames = SOUND_AHEAD.saturating_sub(sound::stream_queued());
+    if frames == 0 {
+        return;
+    }
+    let mut samples = vec![0f32; frames * 2];
+    stream.fill(&mut samples);
+    sound::stream_push(samples.as_chunks::<2>().0);
 }
 
 /// The rider's model-space bones with translations in field units.

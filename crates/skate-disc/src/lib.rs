@@ -5,7 +5,9 @@
 //!
 //! Disc files read: data/big/miscload.big (all entries), data/big/miscboot.big
 //! (data/config/input.cfg), data/big/db.big (the skater schema and
-//! collections), and the loose data/anim folder.
+//! collections), the loose data/anim folder, data/big/fedata.big and
+//! fetexture.big (the trick display, [`hud`]) and data/audio (the skater's
+//! sounds, [`audio`]).
 #![forbid(unsafe_code)]
 
 use std::fmt;
@@ -23,7 +25,7 @@ pub use audio::prepare_audio;
 pub use hud::prepare_hud;
 
 /// Bumped whenever the prepared output changes.
-pub const PREPARED_VERSION: u32 = 2;
+pub const PREPARED_VERSION: u32 = 3;
 const MARKER: &str = "private/stock/prepared.json";
 
 #[derive(Debug)]
@@ -237,6 +239,11 @@ pub fn prepare(
         "motion_graph": "private/stock/data/state/MotionGraph_OnBoard.stategraph",
     });
     skate_vfs::write(staging.join("private/game.json"), game.to_string())?;
+
+    report("Preparing the trick display");
+    hud::prepare_hud(disc, &collections, &staging)?;
+    report("Preparing the skater's sounds");
+    audio::prepare_audio(disc, &collections, &staging, &mut report)?;
     write(
         Path::new("prepared.json"),
         serde_json::json!({"version": PREPARED_VERSION, "disc": identity})

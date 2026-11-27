@@ -2,7 +2,7 @@
 # GPL-3.0-only (LICENSE): it carries SK8-ENGINE/skate-3-rust-engine code.
 # Built for WebAssembly; see README.md.
 [workspace]
-members = ["ride", "crates/skate-vfs"]
+members = ["ride", "crates/skate-vfs", "crates/skate-xma"]
 resolver = "3"
 
 [workspace.package]
