@@ -19,7 +19,8 @@
     "models",
     "needs",
     "cache",
-    "settings"
+    "settings",
+    "enemies"
   ],
   "needs": [
     {
@@ -213,7 +214,7 @@
     {
       "id": "mw2",
       "title": "MW2",
-      "help": "Not built yet: these settings are kept for it.",
+      "help": "First person, shoot Heartless. Turn on, then press the MW2 button.",
       "options": [
         {
           "id": "enabled",

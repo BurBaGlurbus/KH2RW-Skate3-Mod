@@ -17,6 +17,7 @@
 mod board;
 mod disc;
 mod marker;
+mod mw2;
 mod options;
 mod rig;
 mod score;
@@ -71,8 +72,8 @@ struct Skate {
 struct SkateMod {
     /// Skating's settings (the camp menu's Abilities list), read each tick.
     options: options::Skating,
-    /// MW2 mode was switched on (it is not built yet: say so once).
-    mw2_said: bool,
+    /// MW2 mode (first person, shooting Heartless, kill streaks, minimap).
+    mw2: mw2::Mw2,
     /// Test runs only: a cache file `test-ride.txt` with the tick to get on
     /// (and push from then on), for unattended checks without a keyboard.
     test_start: Option<u64>,
@@ -99,7 +100,7 @@ impl Mod for SkateMod {
             .and_then(|b| String::from_utf8_lossy(&b).trim().parse().ok());
         let mut m = SkateMod {
             options: options::Skating::read(),
-            mw2_said: false,
+            mw2: mw2::Mw2::default(),
             test_start,
             state: State::Off,
             prepared: false,
@@ -134,17 +135,38 @@ impl Mod for SkateMod {
         let mut knocked_out = false;
         for e in events::all() {
             match e {
-                Event::AreaChanged { .. } => left_area = true,
+                Event::AreaChanged { .. } => {
+                    left_area = true;
+                    self.mw2.area_changed();
+                }
                 Event::HitTaken { .. } => hit = true,
-                Event::PlayerKo => knocked_out = true,
+                Event::PlayerKo => {
+                    knocked_out = true;
+                    self.mw2.died();
+                }
+                Event::EnemyDefeated { .. } => self.mw2.enemy_defeated(),
                 _ => {}
             }
         }
         self.options = options::Skating::read();
         let mw2 = options::Mw2::read();
-        if mw2.enabled && !self.mw2_said && field.running() {
-            self.mw2_said = true;
-            self.notice = Some(("MW2 mode is not in this version yet: its settings are kept for it.".into(), 300));
+        if self.mw2.active() {
+            if !mw2.enabled || mw2.pressed() || knocked_out {
+                self.mw2.exit();
+                say(self, "MW2 mode off.");
+            } else if field.running() {
+                self.mw2.tick(&mw2);
+            } else if !field.loading() {
+                self.mw2.hold(&mw2);
+            }
+        } else if mw2.enabled && mw2.pressed() && field.running() && matches!(self.state, State::Off) {
+            self.mw2.enter();
+            let (b, k) = (options::button_name(mw2.button), options::key_name(mw2.key));
+            say(self, &format!("MW2 mode. WASD / left stick move, arrows / right stick look, RT or mouse fire, LT aim, X / R reload, {k} (or {b}) leaves."));
+        }
+        if self.mw2.active() {
+            self.draw_notice();
+            return;
         }
         let (button, key) = self.options.ride_names();
         if self.greet && field.running() && self.options.enabled {
@@ -238,18 +260,25 @@ impl Mod for SkateMod {
                 }
             }
         }
-        if let Some((text, left)) = &mut self.notice {
-            hud::text_with(640., 640., 22., Color::WHITE, 0.5, hud::Face::Bold, text);
-            *left = left.saturating_sub(1);
-            if *left == 0 {
-                self.notice = None;
-            }
-        }
+        self.draw_notice();
     }
 
     fn stop(&mut self) {
         if matches!(self.state, State::Riding) {
             stop();
+        }
+        self.mw2.exit();
+    }
+}
+
+impl SkateMod {
+    fn draw_notice(&mut self) {
+        if let Some((text, left)) = &mut self.notice {
+            hud::text_with(640., 600., 22., Color::WHITE, 0.5, hud::Face::Bold, text);
+            *left = left.saturating_sub(1);
+            if *left == 0 {
+                self.notice = None;
+            }
         }
     }
 }

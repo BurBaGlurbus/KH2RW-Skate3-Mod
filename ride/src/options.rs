@@ -96,7 +96,6 @@ impl Mw2 {
         }
     }
 
-    #[allow(dead_code)] // MW2 mode, once it is built
     pub fn pressed(&self) -> bool {
         button_pressed(self.button) || key_pressed(self.key)
     }
