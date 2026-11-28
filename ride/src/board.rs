@@ -107,8 +107,9 @@ fn on_board(state: PhysicalStateId) -> bool {
 impl Board {
     /// A new ride: the trick count goes on from the sim's.
     /// Also reads which Keyblade Sora has drawn (his form may change it).
-    pub fn start(&mut self, sim: &Sim) {
-        self.pick_model();
+    /// `chosen`: the Keyblade picked on the Skating page (None: the drawn one).
+    pub fn start(&mut self, sim: &Sim, chosen: Option<&str>) {
+        self.pick_model(chosen);
         self.tricks = sim.tricks();
         self.since_trick = u32::MAX;
         self.striking = false;
@@ -117,16 +118,19 @@ impl Board {
     /// Before a ride, in the field: asks the game for the Keyblade drawn now,
     /// so it has loaded by the time Sora gets on (the game loads a model
     /// beside the field the first time it is asked for).
-    pub fn warm(&mut self) {
+    pub fn warm(&mut self, chosen: Option<&str>) {
+        self.pick_model(chosen);
         if self.measured || self.no_model {
             return;
         }
-        self.pick_model();
         self.measure();
     }
 
-    fn pick_model(&mut self) {
-        let name = player::weapon_model().unwrap_or_else(|| KINGDOM_KEY.into());
+    fn pick_model(&mut self, chosen: Option<&str>) {
+        let name = match chosen {
+            Some(name) => name.to_owned(),
+            None => player::weapon_model().unwrap_or_else(|| KINGDOM_KEY.into()),
+        };
         if name != self.model {
             self.model = name;
             self.bounds = BOUNDS;

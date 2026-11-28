@@ -2,12 +2,25 @@
   "name": "Skate 3 Riding",
   "author": "KH2 Re:Written",
   "version": "0.1",
-  "description": "Press J (or L3) in the field to ride Skate 3's skateboard as Sora, with Skate 3's physics, animations, camera, skater sounds and trick display, read from your own Skate 3 disc image.\nSora rides his Keyblade as the board, and tricks hit enemies.\nSpace pushes, WASD steers, arrows flick tricks, Tab opens the session marker, J gets off.",
+  "description": "Press J (or L3; change it in the camp menu's Abilities, Skating) in the field to ride Skate 3's skateboard as Sora, with Skate 3's physics, animations, camera, skater sounds and trick display, read from your own Skate 3 disc image.\nSora rides his Keyblade as the board, and tricks hit enemies.\nSpace pushes, WASD steers, arrows flick tricks, Tab opens the session marker, the ride key again gets off.",
   "code": "mod.wasm",
   "api": 1,
   "license": "GPL-3.0-only",
   "source": "KH2RW-Skate3-Mod (with SK8-ENGINE/skate-3-rust-engine at 2e16697)",
-  "permissions": ["input", "player", "control", "camera", "hud", "sound", "world", "attack", "models", "needs", "cache"],
+  "permissions": [
+    "input",
+    "player",
+    "control",
+    "camera",
+    "hud",
+    "sound",
+    "world",
+    "attack",
+    "models",
+    "needs",
+    "cache",
+    "settings"
+  ],
   "needs": [
     {
       "id": "skate3",
@@ -16,5 +29,178 @@
       "why": "The riding, its animations and camera are read from your own copy of Skate 3."
     }
   ],
-  "limits": { "memory_mb": 1024, "tick_ms": 50, "init_s": 300, "cache_mb": 1024 }
+  "limits": {
+    "memory_mb": 1024,
+    "tick_ms": 50,
+    "init_s": 300,
+    "cache_mb": 1024
+  },
+  "settings": [
+    {
+      "id": "skate",
+      "title": "Skating",
+      "help": "Skate 3 riding. Changes apply at once.",
+      "options": [
+        {
+          "id": "enabled",
+          "title": "Skating",
+          "kind": "toggle",
+          "default": 1
+        },
+        {
+          "id": "board",
+          "title": "Board",
+          "kind": "choice",
+          "default": 0,
+          "choices": [
+            {
+              "title": "Drawn Keyblade",
+              "value": ""
+            },
+            {
+              "title": "Kingdom Key",
+              "value": "W_EX010"
+            }
+          ]
+        },
+        {
+          "id": "ride_button",
+          "title": "Ride button",
+          "kind": "choice",
+          "default": 0,
+          "choices": [
+            "L3",
+            "R3",
+            "D-pad Left",
+            "D-pad Right"
+          ]
+        },
+        {
+          "id": "ride_key",
+          "title": "Ride key",
+          "kind": "choice",
+          "default": 0,
+          "choices": [
+            "J",
+            "K",
+            "G",
+            "T",
+            "V",
+            "B"
+          ]
+        },
+        {
+          "id": "trick_display",
+          "title": "Trick display",
+          "kind": "toggle",
+          "default": 1
+        },
+        {
+          "id": "volume",
+          "title": "Skate sounds",
+          "kind": "number",
+          "min": 0,
+          "max": 10,
+          "step": 1,
+          "default": 10
+        },
+        {
+          "id": "trick_hits",
+          "title": "Tricks hit enemies",
+          "kind": "toggle",
+          "default": 1
+        },
+        {
+          "id": "bail_on_hit",
+          "title": "Bail when hit",
+          "kind": "toggle",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "id": "mw2",
+      "title": "MW2",
+      "help": "MW2 mode is not built yet: these settings are kept for it.",
+      "options": [
+        {
+          "id": "enabled",
+          "title": "MW2 mode",
+          "kind": "toggle",
+          "default": 0
+        },
+        {
+          "id": "button",
+          "title": "MW2 button",
+          "kind": "choice",
+          "default": 0,
+          "choices": [
+            "R3",
+            "L3",
+            "D-pad Left",
+            "D-pad Right"
+          ]
+        },
+        {
+          "id": "key",
+          "title": "MW2 key",
+          "kind": "choice",
+          "default": 0,
+          "choices": [
+            "M",
+            "K",
+            "G",
+            "T",
+            "V"
+          ]
+        },
+        {
+          "id": "fov",
+          "title": "Field of view",
+          "kind": "number",
+          "min": 65,
+          "max": 90,
+          "step": 5,
+          "default": 65
+        },
+        {
+          "id": "sensitivity",
+          "title": "Look sensitivity",
+          "kind": "number",
+          "min": 1,
+          "max": 20,
+          "step": 1,
+          "default": 5
+        },
+        {
+          "id": "invert",
+          "title": "Invert look",
+          "kind": "toggle",
+          "default": 0
+        },
+        {
+          "id": "aim",
+          "title": "Aim down sight",
+          "kind": "choice",
+          "default": 0,
+          "choices": [
+            "Hold",
+            "Toggle"
+          ]
+        },
+        {
+          "id": "hud",
+          "title": "MW2 HUD",
+          "kind": "toggle",
+          "default": 1
+        },
+        {
+          "id": "hit_markers",
+          "title": "Hit markers",
+          "kind": "toggle",
+          "default": 1
+        }
+      ]
+    }
+  ]
 }
