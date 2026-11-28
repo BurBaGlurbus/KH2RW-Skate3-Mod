@@ -145,6 +145,11 @@ impl Mod for SkateMod {
         let pushing = self.test_start.is_some_and(|t| kh2mod::tick() > t);
         match std::mem::replace(&mut self.state, State::Off) {
             State::Off => {
+                if field.running()
+                    && let Some(skate) = self.skate.as_deref_mut()
+                {
+                    skate.board.warm();
+                }
                 if pressed && field.running() {
                     if !self.prepared {
                         say(self, "Choose your Skate 3 disc image on the Mods screen (Right), then restart.");
@@ -159,6 +164,10 @@ impl Mod for SkateMod {
             State::Starting => match start(&mut self.skate) {
                 Ok(()) => {
                     control::lock(true);
+                    // The Keyblade is the board, and the command menu has
+                    // nothing to do while skating.
+                    control::hide_weapon(true);
+                    hud::hide(hud::COMMAND_MENU);
                     // The first step after getting on is the slow one (the
                     // skater's graphs and sounds warm up): take it now, in
                     // this tick's long budget, not in the next 20 ms tick.
@@ -317,6 +326,8 @@ fn start(skate: &mut Option<Box<Skate>>) -> Result<(), String> {
 /// Gets off: Sora, the camera and his pose go back to the game.
 fn stop() {
     control::lock(false);
+    control::hide_weapon(false);
+    hud::hide(0);
     control::clear_pose();
     camera::release();
 }

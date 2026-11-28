@@ -1,32 +1,29 @@
-//! KH2's own skateboard (the game's `F_TT010` model) drawn on Skate 3's
-//! board, and the board and rider as an attack on the room's enemies while
-//! they trick.
+//! Sora's Keyblade (the game's own model of the one he has drawn) laid flat
+//! on Skate 3's board as the board he rides, and the board and rider as an
+//! attack on the room's enemies while they trick.
 
 use bevy::math::{Mat4, Vec3};
-use kh2mod::{attack, model};
+use kh2mod::{attack, model, player};
 use skate_sim::{PhysicalStateId, Sim};
 
-/// Twilight Town's skateboard.
-const MODEL: &str = "F_TT010";
+/// Kingdom Key, when the game names no Keyblade.
+const KINGDOM_KEY: &str = "W_EX010";
 /// Field units per Skate 3 metre.
 const UNITS: f32 = 100.;
 
-/// The model's bind-pose bounds (field units) until the game gives its own:
-/// width along X, up +Y from the bottom of the wheels at 0, length along Z.
-const BOUNDS: (Vec3, Vec3) = (Vec3::new(-28.7, 0., -59.9), Vec3::new(28.7, 17.55, 59.9));
+/// Kingdom Key's bind-pose bounds (field units) until the game gives the
+/// drawn Keyblade's own. Grip to tip runs along +Z, the flat side faces Y,
+/// the teeth point to -X.
+const BOUNDS: (Vec3, Vec3) = (
+    Vec3::new(-74.82, 103.72, -58.90),
+    Vec3::new(-44.65, 112.28, 75.38),
+);
 
-/// Skate 3's board, in its deck's frame (metres; X across, Y up, Z along
-/// the board, nose at +Z, the deck body's centre at 0): what KH2's board is
-/// stretched over, so that the rider's feet stand on its deck and its wheels
-/// roll where Skate 3's do.
-/// The bottom of the wheels (the deck rides 0.0874 above a flat floor).
-const WHEELS_BOTTOM: f32 = -0.0874;
-/// The deck's top above the bottom of the wheels.
-const DECK_TOP: f32 = 0.096;
-/// Length nose to tail.
-const LENGTH: f32 = 0.82;
-/// Across the outer faces of the wheels (axles 0.19 apart).
-const WIDTH: f32 = 0.23;
+/// The top of Skate 3's deck above its body's centre (metres): where the
+/// rider's feet stand, so the Keyblade's flat top goes there.
+const DECK_TOP: f32 = 0.009;
+/// The Keyblade's size on the board: as Sora holds it.
+const SCALE: f32 = 1.;
 
 /// Ticks after a trick is announced that the board still strikes (a flip
 /// or a manual that ends back on the ground).
@@ -39,6 +36,8 @@ const BODY_REACH: f32 = 70.;
 const BODY_HEIGHT: f32 = 100.;
 
 pub struct Board {
+    /// The Keyblade drawn as the board (Sora's own, read each ride).
+    model: String,
     /// The model's bounds (the game's own once it has loaded the model).
     bounds: (Vec3, Vec3),
     measured: bool,
@@ -57,6 +56,7 @@ pub struct Board {
 impl Default for Board {
     fn default() -> Board {
         Board {
+            model: KINGDOM_KEY.into(),
             bounds: BOUNDS,
             measured: false,
             no_model: false,
@@ -106,50 +106,82 @@ fn on_board(state: PhysicalStateId) -> bool {
 
 impl Board {
     /// A new ride: the trick count goes on from the sim's.
+    /// Also reads which Keyblade Sora has drawn (his form may change it).
     pub fn start(&mut self, sim: &Sim) {
+        self.pick_model();
         self.tricks = sim.tricks();
         self.since_trick = u32::MAX;
         self.striking = false;
     }
 
-    /// Draws KH2's board on Skate 3's (each tick, or it is hidden).
+    /// Before a ride, in the field: asks the game for the Keyblade drawn now,
+    /// so it has loaded by the time Sora gets on (the game loads a model
+    /// beside the field the first time it is asked for).
+    pub fn warm(&mut self) {
+        if self.measured || self.no_model {
+            return;
+        }
+        self.pick_model();
+        self.measure();
+    }
+
+    fn pick_model(&mut self) {
+        let name = player::weapon_model().unwrap_or_else(|| KINGDOM_KEY.into());
+        if name != self.model {
+            self.model = name;
+            self.bounds = BOUNDS;
+            self.measured = false;
+            self.no_model = false;
+        }
+    }
+
+    /// The game's bounds of the model, once it has loaded.
+    fn measure(&mut self) {
+        match model::bounds(&self.model) {
+            Ok(Some((min, max))) => {
+                self.bounds = (Vec3::from_array(min), Vec3::from_array(max));
+                self.measured = true;
+            }
+            Ok(None) => {}
+            Err(e) => self.refused(e),
+        }
+    }
+
+    /// Draws the Keyblade on Skate 3's board (each tick, or it is hidden).
     pub fn draw(&mut self, sim: &Sim) {
         if self.no_model {
             return;
         }
         if !self.measured {
-            match model::bounds(MODEL) {
-                Ok(Some((min, max))) => {
-                    self.bounds = (Vec3::from_array(min), Vec3::from_array(max));
-                    self.measured = true;
-                }
-                Ok(None) => {}
-                Err(e) => {
-                    kh2mod::log::warn(&format!("KH2's skateboard ({MODEL}) cannot be drawn: {e}"));
-                    self.no_model = true;
-                    return;
-                }
+            self.measure();
+            if self.no_model {
+                return;
             }
         }
-        if let Err(e) = model::show(MODEL, &self.transform(sim).to_cols_array()) {
-            kh2mod::log::warn(&format!("KH2's skateboard ({MODEL}) cannot be drawn: {e}"));
-            self.no_model = true;
+        if let Err(e) = model::show(&self.model, &self.transform(sim).to_cols_array()) {
+            self.refused(e);
         }
     }
 
-    /// The model's place: its bounds fitted to Skate 3's board, on the deck.
+    fn refused(&mut self, e: kh2mod::Error) {
+        kh2mod::log::warn(&format!(
+            "The Keyblade board ({}) cannot be drawn: {e}",
+            self.model
+        ));
+        self.no_model = true;
+    }
+
+    /// The Keyblade's place: lying flat along the board (tip at the nose),
+    /// centred on the deck, its top where the rider's feet stand.
     fn transform(&self, sim: &Sim) -> Mat4 {
         let (min, max) = self.bounds;
-        let size = (max - min).max(Vec3::splat(1e-3));
-        let scale = Vec3::new(WIDTH, DECK_TOP, LENGTH) * UNITS / size;
-        // The model's bottom-centre to the origin.
-        let centre = Vec3::new((min.x + max.x) / 2., min.y, (min.z + max.z) / 2.);
+        let top_centre = Vec3::new((min.x + max.x) / 2., max.y, (min.z + max.z) / 2.);
         let deck = sim.deck_transform();
         Mat4::from_translation(deck.translation * UNITS)
             * Mat4::from_quat(deck.rotation)
-            * Mat4::from_translation(Vec3::new(0., WHEELS_BOTTOM * UNITS, 0.))
-            * Mat4::from_scale(scale)
-            * Mat4::from_translation(-centre)
+            * Mat4::from_translation(Vec3::new(0., DECK_TOP * UNITS, 0.))
+            * Mat4::from_scale(Vec3::splat(SCALE))
+            * Mat4::from_translation(-top_centre)
     }
 
     /// While the skater tricks, the board and rider strike the enemies they
