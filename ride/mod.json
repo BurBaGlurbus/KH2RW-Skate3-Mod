@@ -4,7 +4,7 @@
   "version": "0.1",
   "description": "Press J (or L3; change it in the camp menu's Abilities, Skating) in the field to ride Skate 3's skateboard as Sora, with Skate 3's physics, animations, camera, skater sounds and trick display, read from your own Skate 3 disc image.\nSora rides his Keyblade as the board, and tricks hit enemies.\nSpace pushes, WASD steers, arrows flick tricks, Tab opens the session marker, the ride key again gets off.",
   "code": "mod.wasm",
-  "api": 1,
+  "api": "1.1",
   "license": "GPL-3.0-only",
   "source": "KH2RW-Skate3-Mod (with SK8-ENGINE/skate-3-rust-engine at 2e16697)",
   "permissions": [
@@ -60,6 +60,98 @@
             {
               "title": "Kingdom Key",
               "value": "W_EX010"
+            },
+            {
+              "title": "Oathkeeper",
+              "value": "W_EX010_10"
+            },
+            {
+              "title": "Oblivion",
+              "value": "W_EX010_20"
+            },
+            {
+              "title": "Star Seeker",
+              "value": "W_EX010_30"
+            },
+            {
+              "title": "Hidden Dragon",
+              "value": "W_EX010_40"
+            },
+            {
+              "title": "Hero's Crest",
+              "value": "W_EX010_50"
+            },
+            {
+              "title": "Monochrome",
+              "value": "W_EX010_60"
+            },
+            {
+              "title": "Follow the Wind",
+              "value": "W_EX010_70"
+            },
+            {
+              "title": "Circle of Life",
+              "value": "W_EX010_80"
+            },
+            {
+              "title": "Photon Debugger",
+              "value": "W_EX010_90"
+            },
+            {
+              "title": "Gull Wing",
+              "value": "W_EX010_A0"
+            },
+            {
+              "title": "Rumbling Rose",
+              "value": "W_EX010_B0"
+            },
+            {
+              "title": "Guardian Soul",
+              "value": "W_EX010_C0"
+            },
+            {
+              "title": "Wishing Lamp",
+              "value": "W_EX010_D0"
+            },
+            {
+              "title": "Decisive Pumpkin",
+              "value": "W_EX010_E0"
+            },
+            {
+              "title": "Sleeping Lion",
+              "value": "W_EX010_F0"
+            },
+            {
+              "title": "Sweet Memories",
+              "value": "W_EX010_G0"
+            },
+            {
+              "title": "Mysterious Abyss",
+              "value": "W_EX010_H0"
+            },
+            {
+              "title": "Fatal Crest",
+              "value": "W_EX010_J0"
+            },
+            {
+              "title": "Bond of Flame",
+              "value": "W_EX010_K0"
+            },
+            {
+              "title": "Fenrir",
+              "value": "W_EX010_M0"
+            },
+            {
+              "title": "Ultima Weapon",
+              "value": "W_EX010_N0"
+            },
+            {
+              "title": "Winner's Proof",
+              "value": "W_EX010_R0"
+            },
+            {
+              "title": "Two Become One",
+              "value": "W_EX010_P0"
             }
           ]
         },
@@ -121,7 +213,7 @@
     {
       "id": "mw2",
       "title": "MW2",
-      "help": "MW2 mode is not built yet: these settings are kept for it.",
+      "help": "Not built yet: these settings are kept for it.",
       "options": [
         {
           "id": "enabled",
