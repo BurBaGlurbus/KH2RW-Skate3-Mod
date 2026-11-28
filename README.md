@@ -34,11 +34,12 @@ every ride starts at once.
 ## MW2 mode (first part)
 
 Turn **MW2 mode** on in the camp menu (Abilities, MW2), then press its button in the field
-(R3 or M by default). Sora is seen from his own eyes and moves and aims as in Modern
-Warfare 2: WASD / left stick move, arrows / right stick look, Left Shift / L3 sprint,
+(R3 or T by default; M and 4 are the game's own Start keys on PC). Sora is seen from his
+own eyes and moves and aims as in Modern Warfare 2: WASD / left stick move, the mouse,
+arrows or right stick look, Left Shift / L3 sprint,
 Space / A jump, RT, RB or the left mouse button fire, LT or the right mouse button aim,
-X / R reload. Shots hit the room's Heartless; each defeat is 100 points, a kill streak of
-3, 5 and 7 earns a UAV, a Care Package and a Predator Missile (D-pad Right or 4 uses the
+X / R reload. Shots hit the room's Heartless; each of Sora's own kills is 100 points, a kill streak of
+3, 5 and 7 earns a UAV, a Care Package and a Predator Missile (D-pad Right or 5 uses the
 oldest). The minimap shows Sora and the Heartless (red) in the KH2 room. No MW2 map is
 loaded.
 

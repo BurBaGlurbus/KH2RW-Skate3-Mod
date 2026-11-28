@@ -53,6 +53,9 @@ const MAP_Y: f32 = 30.;
 const MAP_SIZE: f32 = 220.;
 const MAP_RANGE: f32 = 2000.;
 const UAV_TICKS: u32 = 30 * 60;
+/// A Predator Missile's blast: its reach and how many ticks it strikes.
+const BLAST_RADIUS: f32 = 400.;
+const BLAST_TICKS: u32 = 40;
 /// Attack keys: each shot its own, so every shot can hit.
 const KEY_BASE: u32 = 0x4d57_0000;
 
@@ -115,6 +118,8 @@ pub struct Mw2 {
     uav: u32,
     /// A Predator Missile on its way: where, and ticks to impact.
     predator: Option<(Vec3, u32)>,
+    /// A landed Predator's blast: where, and ticks it still strikes.
+    blast: Option<(Vec3, u32)>,
     popups: Vec<Popup>,
     /// The area's floors for the minimap (top view), read once an area.
     floors: Vec<[Vec2; 3]>,
@@ -146,6 +151,7 @@ impl Default for Mw2 {
             rewards: Vec::new(),
             uav: 0,
             predator: None,
+            blast: None,
             popups: Vec::new(),
             floors: Vec::new(),
             resync: false,
@@ -194,6 +200,7 @@ impl Mw2 {
         }
         self.active = false;
         self.predator = None;
+        self.blast = None;
         control::lock(false);
         control::clear_pose();
         camera::release();
@@ -451,27 +458,36 @@ impl Mw2 {
         }
     }
 
-    /// D-pad Right (or 4) uses the oldest earned streak reward.
+    /// D-pad Right (or 5) uses the oldest earned streak reward (not 4: the
+    /// game's Start key on PC).
     fn use_streak(&mut self) {
         if let Some((at, left)) = &mut self.predator {
             *left -= 1;
             if *left == 0 {
                 let at = *at;
                 self.predator = None;
-                let _ = attack::sphere(KEY_BASE + 0xfff0, attack::DEFAULT, at.to_array(), 400.);
-                // Whatever the blast catches is Sora's kill.
-                let now = kh2mod::tick();
-                for e in enemies::all().into_iter().filter(|e| e.alive) {
-                    if Vec3::from_array(e.position).distance(at) <= 450. {
-                        self.hits.retain(|h| h.0 != e.id);
-                        self.hits.push((e.id, now));
-                    }
-                }
+                self.blast = Some((at, BLAST_TICKS));
                 self.say("Predator Missile hit", Color(255, 120, 80, 255));
             }
         }
+        // The blast: one attack a tick (each its own, so each can hurt) for
+        // a moment, so it is a missile's damage and not a single rifle
+        // round's; whatever it catches is Sora's kill.
+        if let Some((at, left)) = self.blast {
+            let left = left - 1;
+            self.blast = (left > 0).then_some((at, left));
+            let key = KEY_BASE + 0xf000 + (left & 0xff);
+            let _ = attack::sphere(key, attack::DEFAULT, at.to_array(), BLAST_RADIUS);
+            let now = kh2mod::tick();
+            for e in enemies::all().into_iter().filter(|e| e.alive) {
+                if Vec3::from_array(e.position).distance(at) <= BLAST_RADIUS + 50. {
+                    self.hits.retain(|h| h.0 != e.id);
+                    self.hits.push((e.id, now));
+                }
+            }
+        }
         self.uav = self.uav.saturating_sub(1);
-        if !(button_pressed(Button::Right) || key_pressed(Key::Digit4)) || self.rewards.is_empty() {
+        if !(button_pressed(Button::Right) || key_pressed(Key::Digit5)) || self.rewards.is_empty() {
             return;
         }
         let reward = self.rewards.remove(0);
@@ -490,8 +506,21 @@ impl Mw2 {
             Streak::Predator => {
                 let from = self.eye();
                 let dir = forward_of(self.yaw, self.pitch);
-                let at = world::raycast(from.to_array(), (from + dir * RANGE).to_array())
-                    .map_or(from + dir * 1500., |h| Vec3::from_array(h.point));
+                // It lands on the first thing along the view: a Heartless,
+                // else the room (floor or wall).
+                let far = world::raycast(from.to_array(), (from + dir * RANGE).to_array())
+                    .map_or(RANGE, |h| h.t * RANGE);
+                let mut at = from + dir * if far < RANGE { far } else { 1500. };
+                let mut nearest = far;
+                for e in enemies::all().into_iter().filter(|e| e.alive) {
+                    let base = Vec3::from_array(e.position);
+                    if let Some(t) = ray_cylinder(from, dir, base, TARGET_RADIUS, TARGET_HEIGHT)
+                        && t < nearest
+                    {
+                        nearest = t;
+                        at = base;
+                    }
+                }
                 self.predator = Some((at, 90));
                 self.say("Predator Missile inbound", Color(255, 120, 80, 255));
             }
@@ -629,7 +658,7 @@ impl Mw2 {
                 Color(140, 220, 120, 255),
                 0.,
                 hud::Face::Bold,
-                &format!("{} - D-pad Right / 4", next.name()),
+                &format!("{} - D-pad Right / 5", next.name()),
             );
         }
         self.draw_minimap();

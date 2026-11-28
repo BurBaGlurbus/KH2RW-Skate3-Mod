@@ -11,7 +11,8 @@ const RIDE_BUTTONS: [Button; 4] = [Button::L3, Button::R3, Button::Left, Button:
 const RIDE_KEYS: [Key; 6] = [Key::J, Key::K, Key::G, Key::T, Key::V, Key::B];
 /// MW2 mode's button and key (`mw2.button`, `mw2.key`).
 const MW2_BUTTONS: [Button; 4] = [Button::R3, Button::L3, Button::Left, Button::Right];
-const MW2_KEYS: [Key; 5] = [Key::M, Key::K, Key::G, Key::T, Key::V];
+/// Not M or 4 (the game's own Start keys on PC: they open the camp menu).
+const MW2_KEYS: [Key; 5] = [Key::T, Key::G, Key::V, Key::B, Key::M];
 
 /// Skating's settings, read each tick (the player may change them in the
 /// camp menu at any time).

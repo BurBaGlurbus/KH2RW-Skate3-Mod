@@ -240,11 +240,11 @@
           "kind": "choice",
           "default": 0,
           "choices": [
-            "M",
-            "K",
-            "G",
             "T",
-            "V"
+            "G",
+            "V",
+            "B",
+            "M"
           ]
         },
         {
