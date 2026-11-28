@@ -145,6 +145,7 @@ impl Mod for SkateMod {
                     self.mw2.died();
                 }
                 Event::EnemyDefeated { enemy } => self.mw2.enemy_defeated(enemy),
+                Event::HitDealt { damage, enemy } => self.mw2.dealt(enemy, damage),
                 _ => {}
             }
         }

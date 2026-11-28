@@ -58,6 +58,15 @@ const BLAST_RADIUS: f32 = 400.;
 const BLAST_TICKS: u32 = 40;
 /// Attack keys: each shot its own, so every shot can hit.
 const KEY_BASE: u32 = 0x4d57_0000;
+/// The game's ATKP rows the attacks use (00battle `atkp`, sub-table 0;
+/// their damage comes from Sora's strength). A rifle round: row 196,
+/// power 100 (as the Keyblade's first combo hit, the attack API's default),
+/// a flinch with no knockback, so a stream of rounds holds a Heartless in
+/// place instead of pushing or juggling it: a Shadow falls to 4. The
+/// Predator's blast: row 1910, power 250, a blow that throws enemies up,
+/// struck each tick of the blast.
+const RIFLE_ROW: u16 = 196;
+const BLAST_ROW: u16 = 1910;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Streak {
@@ -212,6 +221,18 @@ impl Mw2 {
     /// his place and the new room's floors on the next running tick.
     pub fn area_changed(&mut self) {
         self.resync = true;
+    }
+
+    /// An enemy lost HP: at 0 it is a kill even when the game reuses its
+    /// slot for the next Heartless before it is ever seen defeated.
+    pub fn dealt(&mut self, enemy: u32, damage: i32) {
+        if !self.active {
+            return;
+        }
+        let hp = enemies::all().into_iter().find(|e| e.id == enemy).map(|e| e.hp);
+        if hp.is_some_and(|hp| hp <= 0) {
+            self.enemy_defeated(enemy);
+        }
     }
 
     /// Sora was knocked out: the streak is lost, as on dying in MW2.
@@ -445,7 +466,7 @@ impl Mw2 {
         }
         if let Some((_, centre, id)) = best {
             let key = KEY_BASE + (self.shots & 0xffff);
-            if attack::sphere(key, attack::DEFAULT, centre.to_array(), TARGET_RADIUS).is_ok() {
+            if attack::sphere(key, RIFLE_ROW, centre.to_array(), TARGET_RADIUS).is_ok() {
                 let now = kh2mod::tick();
                 match self.hits.iter_mut().find(|h| h.0 == id) {
                     Some(h) => h.1 = now,
@@ -477,7 +498,7 @@ impl Mw2 {
             let left = left - 1;
             self.blast = (left > 0).then_some((at, left));
             let key = KEY_BASE + 0xf000 + (left & 0xff);
-            let _ = attack::sphere(key, attack::DEFAULT, at.to_array(), BLAST_RADIUS);
+            let _ = attack::sphere(key, BLAST_ROW, at.to_array(), BLAST_RADIUS);
             let now = kh2mod::tick();
             for e in enemies::all().into_iter().filter(|e| e.alive) {
                 if Vec3::from_array(e.position).distance(at) <= BLAST_RADIUS + 50. {
@@ -818,29 +839,39 @@ fn read_floors() -> Vec<[Vec2; 3]> {
 }
 
 /// Where a ray first meets an upright cylinder (its base at `base`), as a
-/// distance along the ray.
+/// distance along the ray; 0 when it starts inside (a Heartless at Sora's
+/// feet is still hit).
 fn ray_cylinder(from: Vec3, dir: Vec3, base: Vec3, radius: f32, height: f32) -> Option<f32> {
     let o = Vec2::new(from.x - base.x, from.z - base.z);
     let d = Vec2::new(dir.x, dir.z);
     let a = d.length_squared();
-    if a < 1e-8 {
-        return None;
-    }
-    let b = 2. * o.dot(d);
     let c = o.length_squared() - radius * radius;
-    let disc = b * b - 4. * a * c;
-    if disc < 0. {
-        return None;
-    }
-    let t = (-b - disc.sqrt()) / (2. * a);
-    let t = if t < 0. {
-        (-b + disc.sqrt()) / (2. * a)
+    // The span of t inside the circle (seen from above).
+    let (mut lo, mut hi) = if a < 1e-8 {
+        if c > 0. {
+            return None;
+        }
+        (f32::NEG_INFINITY, f32::INFINITY)
     } else {
-        t
+        let b = 2. * o.dot(d);
+        let disc = b * b - 4. * a * c;
+        if disc < 0. {
+            return None;
+        }
+        let r = disc.sqrt();
+        ((-b - r) / (2. * a), (-b + r) / (2. * a))
     };
-    if t < 0. {
-        return None;
+    // ... and between the cylinder's bottom and top.
+    let y = from.y - base.y;
+    if dir.y.abs() < 1e-8 {
+        if !(0.0..=height).contains(&y) {
+            return None;
+        }
+    } else {
+        let (t0, t1) = ((0. - y) / dir.y, (height - y) / dir.y);
+        lo = lo.max(t0.min(t1));
+        hi = hi.min(t0.max(t1));
     }
-    let y = from.y + dir.y * t - base.y;
-    (0.0..=height).contains(&y).then_some(t)
+    lo = lo.max(0.);
+    (lo <= hi).then_some(lo)
 }
