@@ -8,7 +8,9 @@
 //! is drawn plainly and the mode is silent.
 
 use bevy::math::{Mat4, Quat, Vec2, Vec3};
-use kh2mod::input::{Axis, Button, Key, axis, button_down, button_pressed, key_down, key_pressed};
+use kh2mod::input::{
+    self, Axis, Button, Key, axis, button_down, button_pressed, key_down, key_pressed,
+};
 use kh2mod::{Color, attack, camera, control, enemies, hud, player, world};
 
 use crate::options;
@@ -34,6 +36,12 @@ const RANGE: f32 = 8000.;
 /// Hip-fire spread (radians) and recoil kick a shot.
 const HIP_SPREAD: f32 = 0.06;
 const RECOIL: f32 = 0.012;
+/// How much of a shot's kick stays (the muzzle climbs a little, as an
+/// M4A1's does); the rest settles back within a few ticks.
+const CLIMB: f32 = 0.0015;
+const SETTLE: f32 = 0.8;
+/// A Heartless that falls within this many ticks of Sora's hit is his kill.
+const CREDIT_TICKS: u64 = 240;
 /// A Heartless as a target: an upright cylinder from its position.
 const TARGET_RADIUS: f32 = 55.;
 const TARGET_HEIGHT: f32 = 170.;
@@ -94,8 +102,11 @@ pub struct Mw2 {
     reloading: u32,
     shots: u32,
     hit_marker: u32,
+    /// The view's recoil offset over `pitch` (settles to 0).
     kick: f32,
     rng: u64,
+    /// Heartless Sora's shots hit, with the tick of the last hit.
+    hits: Vec<(u32, u64)>,
     /// Points this session, kills since the last KO, and the earned streak
     /// rewards waiting to be used (oldest first).
     score: u32,
@@ -129,6 +140,7 @@ impl Default for Mw2 {
             hit_marker: 0,
             kick: 0.,
             rng: kh2mod::random_seed() | 1,
+            hits: Vec::new(),
             score: 0,
             streak: 0,
             rewards: Vec::new(),
@@ -172,6 +184,7 @@ impl Mw2 {
         self.floors = read_floors();
         control::lock(true);
         hud::hide(hud::ALL);
+        input::capture_mouse(true);
         self.say("MW2 mode", Color(140, 220, 120, 255));
     }
 
@@ -185,6 +198,7 @@ impl Mw2 {
         control::clear_pose();
         camera::release();
         hud::hide(0);
+        input::capture_mouse(false);
     }
 
     /// Sora moved to another area (or the game put him somewhere): pick up
@@ -198,10 +212,18 @@ impl Mw2 {
         self.streak = 0;
     }
 
-    pub fn enemy_defeated(&mut self) {
+    /// An enemy fell: a kill of Sora's when his shots hit it lately (the
+    /// party's kills earn nothing, as a teammate's kill in MW2).
+    pub fn enemy_defeated(&mut self, enemy: u32) {
         if !self.active {
             return;
         }
+        let now = kh2mod::tick();
+        self.hits.retain(|&(_, t)| now.saturating_sub(t) <= CREDIT_TICKS);
+        let Some(i) = self.hits.iter().position(|&(id, _)| id == enemy) else {
+            return;
+        };
+        self.hits.remove(i);
         self.score += KILL_POINTS;
         self.streak += 1;
         // Scavenger: a kill gives back a magazine.
@@ -278,9 +300,13 @@ impl Mw2 {
         }
         let ads = if self.ads { 0.5 } else { 1. };
         let speed = o.sensitivity as f32 * 0.008 * ads;
-        self.yaw -= x.clamp(-1., 1.) * speed;
-        self.pitch = (self.pitch + y.clamp(-1., 1.) * speed + self.kick).clamp(-1.4, 1.4);
-        self.kick *= 0.6;
+        // The mouse (window pixels a tick) turns the view too.
+        let (mx, my) = input::mouse_delta();
+        let my = if o.invert { -my } else { my };
+        let mouse = o.sensitivity as f32 * 0.0007 * ads;
+        self.yaw -= x.clamp(-1., 1.) * speed + mx * mouse;
+        self.pitch = (self.pitch + y.clamp(-1., 1.) * speed - my * mouse).clamp(-1.4, 1.4);
+        self.kick *= SETTLE;
         let trigger = axis(Axis::L2) > 0.5 || key_down(Key::MouseRight);
         if o.hold_to_aim {
             self.ads = trigger && self.reloading == 0;
@@ -388,32 +414,39 @@ impl Mw2 {
         self.cooldown = FIRE_TICKS;
         self.magazine -= 1;
         self.shots = self.shots.wrapping_add(1);
-        self.kick += RECOIL * (1. - 0.5 * self.ads_blend);
+        let kick = RECOIL * (1. - 0.5 * self.ads_blend);
+        self.kick = (self.kick + kick).min(0.08);
+        self.pitch = (self.pitch + CLIMB * (1. - 0.5 * self.ads_blend)).min(1.4);
         let spread = HIP_SPREAD * (1. - self.ads_blend);
         let yaw = self.yaw + self.random() * spread;
-        let pitch = self.pitch + self.random() * spread;
+        let pitch = self.pitch + self.kick + self.random() * spread;
         let from = self.eye();
         let dir = forward_of(yaw, pitch);
         let mut far = RANGE;
         if let Some(hit) = world::raycast(from.to_array(), (from + dir * RANGE).to_array()) {
             far = hit.t * RANGE;
         }
-        let mut best: Option<(f32, Vec3)> = None;
+        let mut best: Option<(f32, Vec3, u32)> = None;
         for e in enemies::all().into_iter().filter(|e| e.alive) {
             let base = Vec3::from_array(e.position);
             if let Some(t) = ray_cylinder(from, dir, base, TARGET_RADIUS, TARGET_HEIGHT)
                 && t < far
-                && best.is_none_or(|(b, _)| t < b)
+                && best.is_none_or(|(b, _, _)| t < b)
             {
-                best = Some((t, base + Vec3::Y * (TARGET_HEIGHT * 0.5)));
+                best = Some((t, base + Vec3::Y * (TARGET_HEIGHT * 0.5), e.id));
             }
         }
-        if let Some((_, centre)) = best {
+        if let Some((_, centre, id)) = best {
             let key = KEY_BASE + (self.shots & 0xffff);
-            if attack::sphere(key, attack::DEFAULT, centre.to_array(), TARGET_RADIUS).is_ok()
-                && o.hit_markers
-            {
-                self.hit_marker = 12;
+            if attack::sphere(key, attack::DEFAULT, centre.to_array(), TARGET_RADIUS).is_ok() {
+                let now = kh2mod::tick();
+                match self.hits.iter_mut().find(|h| h.0 == id) {
+                    Some(h) => h.1 = now,
+                    None => self.hits.push((id, now)),
+                }
+                if o.hit_markers {
+                    self.hit_marker = 12;
+                }
             }
         }
     }
@@ -426,6 +459,14 @@ impl Mw2 {
                 let at = *at;
                 self.predator = None;
                 let _ = attack::sphere(KEY_BASE + 0xfff0, attack::DEFAULT, at.to_array(), 400.);
+                // Whatever the blast catches is Sora's kill.
+                let now = kh2mod::tick();
+                for e in enemies::all().into_iter().filter(|e| e.alive) {
+                    if Vec3::from_array(e.position).distance(at) <= 450. {
+                        self.hits.retain(|h| h.0 != e.id);
+                        self.hits.push((e.id, now));
+                    }
+                }
                 self.say("Predator Missile hit", Color(255, 120, 80, 255));
             }
         }
@@ -459,7 +500,7 @@ impl Mw2 {
 
     fn view(&self, o: &options::Mw2) {
         let rotation = Quat::from_rotation_y(self.yaw + std::f32::consts::PI)
-            * Quat::from_rotation_x(self.pitch);
+            * Quat::from_rotation_x((self.pitch + self.kick).min(1.45));
         let m = Mat4::from_rotation_translation(rotation, self.eye());
         let fov = vertical_fov(o.fov as f32) * (1. - 0.3 * self.ads_blend);
         camera::set_matrix(&m.to_cols_array(), fov);

@@ -144,7 +144,7 @@ impl Mod for SkateMod {
                     knocked_out = true;
                     self.mw2.died();
                 }
-                Event::EnemyDefeated { .. } => self.mw2.enemy_defeated(),
+                Event::EnemyDefeated { enemy } => self.mw2.enemy_defeated(enemy),
                 _ => {}
             }
         }
