@@ -56,13 +56,18 @@ pieces MW2 mode uses, read-only, into the mod's cache (about 10 MB, a second or 
   **Donald and Goofy call-outs** (off by default), has them call out as MW2's squad
   does ("Reloading!", "Contact!", kill confirmations) in two of MW2's multiplayer voices.
   **MW2 sounds** sets the volume;
-- HUD, laid out as MW2's: the minimap at the top left (the KH2 room's floors, Sora's
-  arrow, the Heartless as red pings, the UAV sweep); at the bottom right a bar for each
-  round, the reserve count, the weapon bar's line into the compass arc with its turning
-  letters, and the grenade icons; the hit marker, the waiting kill-streak's animated
-  icon, the earned-streak splash, and the damage overlay with the hit direction.
-  Every line MW2 mode draws uses MW2's own fonts (hudBigFont for the count,
-  objectiveFont for messages, hudSmallFont for hints), read with their atlas.
+- HUD: MW2's own, from its HUD menus in the install (`ui_mp/hud_720` in
+  `common_mp.ff`): every item's place, anchor corner, colour and picture is read from
+  the menus, and what MW2's code draws into them is drawn the same way. Top left the
+  minimap (the KH2 room's floors, Sora's arrow, the Heartless as red pings, the UAV
+  sweep). Bottom right the weapon bar: a bullet for each round, the reserve count, the
+  grenade icons, the compass letters turning behind MW2's mask, and the waiting
+  kill-streak reward in the d-pad slot. Bottom left the score bar: the emblem, WINNING /
+  TIED / LOSING, Sora's score over the Heartless' (100 for each time they knock him
+  out). Along the bottom the XP bar. All text is in MW2's fonts (hudBigFont,
+  objectiveFont, hudSmallFont) with their atlas. The crosshair, hit marker, kill feed,
+  streak splash and damage overlay are placed by MW2's code and scripts, not its menus:
+  those are placed by this mod.
 
 Without the folder the mode is silent with a plain HUD. Not in this version: MW2's gun,
 hands and animations (Sora's body is not drawn in first person), and the Care Package's

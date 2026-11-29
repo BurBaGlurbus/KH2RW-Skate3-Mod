@@ -14,13 +14,14 @@
 //! pictures are `images\*.iwi` in the iwds.
 
 use iw4_assets::font::{Font, Glyph};
+use iw4_assets::menu::{self, Window};
 use iw4_assets::{Image, Wave, fastfile, font, iwd::Iwd, iwi, wav};
 use kh2mod::{cache, hud, log, needs, sound};
 use std::collections::HashMap;
 
 const NEED: &str = "mw2";
 /// Bump when the list or the cache layout changes: the cache is made again.
-const LIST_VERSION: u32 = 4;
+const LIST_VERSION: u32 = 5;
 const READY: &str = "mw2/ready.txt";
 const LANGUAGES: [&str; 8] = [
     "english", "french", "german", "italian", "spanish", "russian", "polish", "japanese",
@@ -30,6 +31,21 @@ const ZONE: &str = "localized_common_mp.ff";
 /// The zone with MW2's fonts (their glyph tables; the atlas picture is
 /// `gamefonts_pc` in the iwds).
 const FONT_ZONE: &str = "localized_code_post_gfx_mp.ff";
+/// The zone with MW2's HUD menus (`ui_mp/hud_720`), a menu in them, and
+/// how much of the zone around that name holds them all.
+const MENU_ZONE: &str = "common_mp.ff";
+const MENU_MARK: &[u8] = b"scorebar_hd\0";
+const MENU_BEFORE: usize = 0x9000;
+const MENU_AFTER: usize = 0x1_6000;
+const LAYOUT: &str = "mw2/layout.txt";
+/// MW2's owner-draw numbers for the items its code draws: the grenade
+/// icons, the magazine's bullets, the reserve count, the turning compass
+/// and the d-pad's kill-streak slot.
+const DRAW_FRAG_ICON: i32 = 103;
+const DRAW_FLASH_ICON: i32 = 104;
+const DRAW_CLIP: i32 = 117;
+const DRAW_STOCK: i32 = 119;
+const DRAW_SLOT: i32 = 173;
 /// The HUD's fonts: the ammo count's, the messages', the small hints'.
 pub const FONTS: [&str; 3] = [
     "fonts/hudBigFont",
@@ -221,17 +237,38 @@ const SOUNDS: &[Piece] = &[
 
 /// The HUD pictures (names as in the iwds' `images/`).
 const PICTURES: &[Piece] = &[
-    // Bottom right: the weapon bar (its line and the compass arc), the
-    // compass letters, the grenade icons.
+    // weaponbar_hd: the bar (its line and the compass arc), the compass
+    // letters and the mask they show through, a round of the magazine, the
+    // grenade icons.
     picture("hud_weaponbar"),
     picture("compass_letters"),
+    picture("compass_alpha"),
+    picture("ammo_counter_riflebullet_mp"),
     picture("hud_us_grenade"),
     picture("hud_us_flashgrenade"),
+    // scorebar_hd: the bar, the two score bars with their caps, the team's
+    // emblem and the row arrow.
+    picture("hud_scorebar"),
+    picture("hud_scorebar_topbar_bg"),
+    picture("hud_scorebar_topcap_bg"),
+    picture("hud_scorebar_topbar"),
+    picture("hud_scorebar_topcap"),
+    picture("hud_scorebar_bottombar_bg"),
+    picture("hud_scorebar_bottomcap_bg"),
+    picture("hud_scorebar_bottombar"),
+    picture("hud_scorebar_bottomcap"),
+    picture("faction_128_rangers"),
+    picture("hud_arrow_right"),
+    // xpbar_hd.
+    picture("720_xpbar_shadow"),
+    picture("720_xpbar_empty"),
+    picture("720_xpbar_solid"),
+    picture("720_xpbar_outline"),
     // The hit marker and the damage overlay.
     picture("damage_feedback"),
     picture("hit_direction"),
     picture("blood_splatter"),
-    // Kill streaks: the splash icons and the waiting reward's d-pad icon.
+    // Kill streaks: the splash icons and the d-pad slot's icons.
     picture("specialty_uav"),
     picture("specialty_care_package"),
     picture("specialty_predator_missile"),
@@ -319,6 +356,24 @@ pub fn prepare() -> Result<bool, String> {
         return Err(e);
     }
     missing.extend(not_found.iter().map(|k| k.to_string()));
+    // Where MW2's HUD menus put their items.
+    let menu_zone = format!("zone/{language}/{MENU_ZONE}");
+    match needs::File::open(&need_path(&menu_zone))
+        .map_err(|e| e.to_string())
+        .and_then(|f| fastfile::open(f).map_err(|e| e.to_string()))
+        .and_then(|r| {
+            fastfile::region(r, MENU_MARK, MENU_BEFORE, MENU_AFTER).map_err(|e| e.to_string())
+        }) {
+        Ok(Some(region)) => {
+            let text = layout_text(&menu::windows(&region));
+            cache::write(LAYOUT, text.as_bytes())
+                .map_err(|e| format!("The mod's cache could not be written ({e})."))?;
+        }
+        Ok(None) => log::warn(&format!(
+            "MW2: {menu_zone} has no HUD menus; the plain HUD is used."
+        )),
+        Err(e) => log::warn(&format!("MW2: {menu_zone}: {e}")),
+    }
     // The fonts' glyph tables.
     let font_zone = format!("zone/{language}/{FONT_ZONE}");
     match needs::File::open(&need_path(&font_zone))
@@ -437,6 +492,164 @@ pub struct Picture {
     pub texture: hud::Texture,
 }
 
+/// One HUD item's place as MW2's menus give it: a rectangle in MW2's
+/// virtual 640 x 480 screen from an edge or the centre of the screen, and
+/// its colour.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Slot {
+    pub rect: [f32; 4],
+    /// MW2's alignments: 8 the left or top edge, 10 the right or bottom,
+    /// 2 / 9 the centre, 4 the whole screen.
+    pub horizontal: u8,
+    pub vertical: u8,
+    pub color: [f32; 4],
+}
+
+/// Canvas units a virtual unit (the canvas is 720 tall, MW2's screen 480).
+pub const UNIT: f32 = 1.5;
+
+impl Slot {
+    /// Its rectangle on the canvas (left, top, right, bottom): x, y, w, h.
+    pub fn place(&self, canvas: [f32; 4]) -> [f32; 4] {
+        let [left, top, right, bottom] = canvas;
+        let edge = |align: u8, low: f32, high: f32| match align {
+            3 | 10 => high,
+            2 | 7 | 9 => (low + high) / 2.,
+            _ => low,
+        };
+        [
+            edge(self.horizontal, left, right) + self.rect[0] * UNIT,
+            edge(self.vertical, top, bottom) + self.rect[1] * UNIT,
+            self.rect[2] * UNIT,
+            self.rect[3] * UNIT,
+        ]
+    }
+
+    pub fn tint(&self, alpha: f32) -> kh2mod::Color {
+        let c = |v: f32| (v.clamp(0., 1.) * 255.) as u8;
+        kh2mod::Color(
+            c(self.color[0]),
+            c(self.color[1]),
+            c(self.color[2]),
+            c(self.color[3] * alpha),
+        )
+    }
+}
+
+/// Picks the HUD's items out of the menus' windows and writes them as
+/// lines `name x y w h horizontal vertical r g b a`.
+fn layout_text(windows: &[Window]) -> String {
+    let named = |name: &str| {
+        windows
+            .iter()
+            .position(|w| w.strings.iter().any(|s| s == name))
+    };
+    let drawn = |id: i32| {
+        windows
+            .iter()
+            .enumerate()
+            .filter(move |(_, w)| w.owner_draw == id)
+            .map(|(i, _)| i)
+    };
+    let mut picks: Vec<(&str, Option<usize>)> = vec![
+        ("scorebar", named("hud_scorebar")),
+        ("top_bg", named("hud_scorebar_topbar_bg")),
+        ("top_cap_bg", named("hud_scorebar_topcap_bg")),
+        ("top", named("hud_scorebar_topbar")),
+        ("top_cap", named("hud_scorebar_topcap")),
+        ("bottom_bg", named("hud_scorebar_bottombar_bg")),
+        ("bottom_cap_bg", named("hud_scorebar_bottomcap_bg")),
+        ("bottom", named("hud_scorebar_bottombar")),
+        ("bottom_cap", named("hud_scorebar_bottomcap")),
+        ("winning", named("@MPUI_WINNING_CAPS")),
+        ("losing", named("@MPUI_LOSING_CAPS")),
+        ("tied", named("@MPUI_TIED_CAPS")),
+        ("weaponbar", named("hud_weaponbar")),
+        ("clip", drawn(DRAW_CLIP).next()),
+        ("stock", drawn(DRAW_STOCK).last()),
+        ("frag", drawn(DRAW_FRAG_ICON).last()),
+        ("compass", named("compass_letters")),
+        ("slot", drawn(DRAW_SLOT).next()),
+        ("xpbar", named("720_xpbar_empty")),
+        ("xp_fill", named("xpbar_solidfill")),
+        ("minimap", named("minimap_map")),
+        ("minimap_back", named("minimap_border")),
+    ];
+    // The flash icons: the last two of their stack (a pair is carried).
+    let flash: Vec<usize> = drawn(DRAW_FLASH_ICON).collect();
+    if flash.len() >= 2 {
+        picks.push(("flash_back", Some(flash[flash.len() - 2])));
+    }
+    picks.push(("flash", flash.last().copied()));
+    // After the bars: the emblem's square. After the status texts: the
+    // row's arrow, then the score's text.
+    let after = |from: Option<usize>, test: &dyn Fn(&Window) -> bool| {
+        let from = from?;
+        windows[from + 1..]
+            .iter()
+            .take(8)
+            .position(test)
+            .map(|k| from + 1 + k)
+    };
+    picks.push((
+        "emblem",
+        after(named("hud_scorebar_bottomcap"), &|w| {
+            w.rect[2] > 30. && w.rect[2] == w.rect[3]
+        }),
+    ));
+    let arrow = after(named("@MPUI_TIED_CAPS"), &|w| {
+        w.rect[2] > 8. && w.rect[2] == w.rect[3]
+    });
+    picks.push(("score_arrow", arrow));
+    picks.push((
+        "score",
+        after(arrow, &|w| w.rect[2] < 2. && w.color == [1.; 4]),
+    ));
+    // The slot's key label: the item after the slot, in its place.
+    let slot = drawn(DRAW_SLOT).next();
+    picks.push(("slot_key", after(slot, &|w| w.owner_draw == 0)));
+    let mut text = String::new();
+    for (name, at) in picks {
+        let Some(w) = at.map(|i| &windows[i]) else {
+            log::warn(&format!(
+                "MW2: the HUD menus have no {name}; it is left out."
+            ));
+            continue;
+        };
+        let [x, y, ww, h] = w.rect;
+        let [r, g, b, a] = w.color;
+        text.push_str(&format!(
+            "{name} {x} {y} {ww} {h} {} {} {r} {g} {b} {a}\n",
+            w.horizontal, w.vertical
+        ));
+    }
+    text
+}
+
+fn read_layout() -> HashMap<String, Slot> {
+    let mut out = HashMap::new();
+    let Ok(bytes) = cache::read(LAYOUT) else {
+        return out;
+    };
+    for line in String::from_utf8_lossy(&bytes).lines() {
+        let mut parts = line.split(' ');
+        let Some(name) = parts.next() else { continue };
+        let v: Vec<f32> = parts.filter_map(|p| p.parse().ok()).collect();
+        if v.len() == 10 {
+            out.insert(
+                name.to_owned(),
+                Slot {
+                    rect: [v[0], v[1], v[2], v[3]],
+                    horizontal: v[4] as u8,
+                    vertical: v[5] as u8,
+                    color: [v[6], v[7], v[8], v[9]],
+                },
+            );
+        }
+    }
+    out
+}
+
 /// A font ready to draw: its glyphs by character.
 struct HudFont {
     pixel_height: f32,
@@ -451,6 +664,10 @@ pub struct Assets {
     sounds: HashMap<&'static str, Vec<sound::Sound>>,
     pictures: HashMap<&'static str, Picture>,
     fonts: HashMap<&'static str, HudFont>,
+    layout: HashMap<String, Slot>,
+    /// How much of the compass letters shows at each angle of the upper
+    /// half-circle (-90 to 90 degrees from straight up), from MW2's mask.
+    compass_mask: Vec<f32>,
     uploaded: bool,
     rng: u32,
 }
@@ -495,6 +712,37 @@ impl Assets {
             }
             let w = u32::from_le_bytes([b[0], b[1], b[2], b[3]]);
             let h = u32::from_le_bytes([b[4], b[5], b[6], b[7]]);
+            if p.name == "compass_alpha" {
+                // A mask, never drawn: read how much of the ring it lets
+                // through at the letters' radius (three quarters of the way
+                // out), angle by angle.
+                let px = &b[8..];
+                let (cx, cy, r) = (w as f32 / 2., h as f32 / 2., w as f32 * 0.375);
+                self.compass_mask = (0..=36)
+                    .map(|i| {
+                        let phi = (-90. + i as f32 * 5.).to_radians();
+                        let x = (cx + phi.sin() * r).clamp(0., w as f32 - 1.) as usize;
+                        let y = (cy - phi.cos() * r).clamp(0., h as f32 - 1.) as usize;
+                        let o = (y * w as usize + x) * 4;
+                        px.get(o..o + 4)
+                            .map_or(0., |p| p[0] as f32 / 255. * p[3] as f32 / 255.)
+                    })
+                    .collect();
+                continue;
+            }
+            if p.name == "720_xpbar_solid" {
+                // MW2 uses this one as the shape the XP fill shows through:
+                // keep its lit pixels as a white shape for the fill's colour.
+                let mut shape = b[8..].to_vec();
+                for px in shape.as_chunks_mut::<4>().0 {
+                    let lit = px[0].max(px[1]).max(px[2]) >= 20;
+                    *px = [255, 255, 255, if lit { px[3] } else { 0 }];
+                }
+                if let Some(t) = hud::Texture::new(w, h, &shape) {
+                    self.pictures.insert(p.name, Picture { texture: t });
+                }
+                continue;
+            }
             if let Some(t) = hud::Texture::new(w, h, &b[8..]) {
                 self.pictures.insert(p.name, Picture { texture: t });
             }
@@ -520,13 +768,59 @@ impl Assets {
                 },
             );
         }
+        self.layout = read_layout();
         if !self.sounds.is_empty() || !self.pictures.is_empty() {
             log::info(&format!(
-                "MW2: {} sounds and {} HUD pictures loaded.",
+                "MW2: {} sounds, {} HUD pictures and {} HUD places loaded.",
                 self.sounds.values().map(Vec::len).sum::<usize>(),
-                self.pictures.len()
+                self.pictures.len(),
+                self.layout.len()
             ));
         }
+    }
+
+    /// Where a HUD item goes, from MW2's menus (None: not in them).
+    pub fn slot(&self, name: &str) -> Option<Slot> {
+        self.layout.get(name).copied()
+    }
+
+    /// MW2's compass mask at an angle from straight up (radians, -pi/2 to
+    /// pi/2): 0 hidden .. 1 shown.
+    pub fn compass_mask(&self, phi: f32) -> f32 {
+        if self.compass_mask.is_empty() {
+            return 1.;
+        }
+        let at = ((phi.to_degrees() + 90.) / 5.).clamp(0., (self.compass_mask.len() - 1) as f32);
+        let (i, f) = (at.floor() as usize, at.fract());
+        let next = (i + 1).min(self.compass_mask.len() - 1);
+        self.compass_mask[i] * (1. - f) + self.compass_mask[next] * f
+    }
+
+    /// Text in one of MW2's fonts with its baseline at `y`, as MW2's menus
+    /// place text; `size` is the font's full height in canvas units.
+    #[allow(clippy::too_many_arguments)]
+    pub fn text_on(
+        &self,
+        font: &str,
+        x: f32,
+        y: f32,
+        size: f32,
+        color: kh2mod::Color,
+        align: f32,
+        text: &str,
+    ) -> bool {
+        let Some(f) = self.fonts.get(font) else {
+            return false;
+        };
+        self.text(
+            font,
+            x,
+            y - f.ascent * size / f.pixel_height,
+            size,
+            color,
+            align,
+            text,
+        )
     }
 
     /// Text in one of MW2's fonts ([`FONTS`]) with its top-left at (x, y),

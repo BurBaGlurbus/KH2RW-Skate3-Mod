@@ -199,6 +199,54 @@ pub fn loaded_sounds<'a>(
     }
 }
 
+/// The zone bytes around the first place `marker` is found: up to `before`
+/// bytes ahead of it and `after` bytes from it. None when it is not there.
+pub fn region(
+    mut zone: impl Read,
+    marker: &[u8],
+    before: usize,
+    after: usize,
+) -> Result<Option<Vec<u8>>, Error> {
+    let mut buf: Vec<u8> = Vec::new();
+    let mut from = 0usize;
+    let mut found: Option<usize> = None;
+    loop {
+        if found.is_none() {
+            found = buf[from..]
+                .windows(marker.len())
+                .position(|w| w == marker)
+                .map(|p| from + p);
+        }
+        if let Some(m) = found
+            && buf.len() >= m + after
+        {
+            return Ok(Some(buf[m.saturating_sub(before)..m + after].to_vec()));
+        }
+        if found.is_none() {
+            // Keep what may come before the marker, and a marker cut in two.
+            let keep = before + marker.len();
+            if buf.len() > keep {
+                buf.drain(..buf.len() - keep);
+            }
+            from = buf.len().saturating_sub(marker.len() - 1);
+        }
+        let old = buf.len();
+        buf.resize(old + CHUNK, 0);
+        let mut got = 0;
+        while got < CHUNK {
+            let n = zone.read(&mut buf[old + got..])?;
+            if n == 0 {
+                break;
+            }
+            got += n;
+        }
+        buf.truncate(old + got);
+        if got == 0 {
+            return Ok(found.map(|m| buf[m.saturating_sub(before)..].to_vec()));
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -263,6 +311,25 @@ mod tests {
         let mut e = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
         e.write_all(bytes).unwrap();
         e.finish().unwrap()
+    }
+
+    #[test]
+    fn region_around_a_marker() {
+        let mut z = vec![1u8; 5000];
+        z.extend(b"marker_here ");
+        z.extend([2u8; 3000]);
+        let r = region(Cursor::new(z.clone()), b"marker_here ", 100, 500)
+            .unwrap()
+            .unwrap();
+        assert_eq!(r.len(), 600);
+        assert_eq!(&r[100..111], b"marker_here");
+        assert!(r[..100].iter().all(|&b| b == 1));
+        // Near the end: what is there.
+        let r = region(Cursor::new(z.clone()), b"marker_here ", 100, 1 << 20)
+            .unwrap()
+            .unwrap();
+        assert_eq!(r.len(), 100 + 12 + 3000);
+        assert!(region(Cursor::new(z), b"absent", 10, 10).unwrap().is_none());
     }
 
     #[test]

@@ -179,6 +179,9 @@ impl Mod for SkateMod {
             } else if !field.loading() {
                 self.mw2.hold(&mw2);
             }
+        } else if field.running() && !self.mw2.ready() {
+            // MW2's sounds and pictures go to the game before the first use.
+            self.mw2.warm();
         } else if field.running()
             && matches!(self.state, State::Off)
             && ((mw2.enabled && mw2.pressed()) || self.test_mw2.is_some_and(|t| kh2mod::tick() >= t))
