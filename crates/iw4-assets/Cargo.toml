@@ -1,0 +1,13 @@
+[package]
+name = "iw4-assets"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Reads sounds and HUD images from an installed Modern Warfare 2 (2009, IW4) folder: fast files, iwd archives, iwi images, wav"
+
+[dependencies]
+flate2 = "=1.1.10"
+
+[lints]
+workspace = true

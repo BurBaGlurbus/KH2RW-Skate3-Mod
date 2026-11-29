@@ -15,4 +15,5 @@ skate-sim = { path = "../crates/skate-sim" }
 skate-disc = { path = "../crates/skate-disc" }
 skate_source = { path = "../crates/skate-source" }
 skate-vfs = { path = "../crates/skate-vfs" }
+iw4-assets = { path = "../crates/iw4-assets" }
 bevy = { version = "=0.19.1", default-features = false, features = ["std", "bevy_log"] }

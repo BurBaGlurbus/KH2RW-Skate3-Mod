@@ -1,11 +1,12 @@
-//! MW2 mode, the part that needs no MW2 files: Sora seen from his own eyes,
+//! MW2 mode: Sora seen from his own eyes,
 //! moving and aiming as in Modern Warfare 2, shooting the room's Heartless,
 //! kill streaks with their points, and a minimap that shows him and the
 //! Heartless (red) in the KH2 room. No MW2 map is ever loaded.
 //!
-//! MW2's own sounds, HUD art, gun and hand models and animations come from
-//! the player's own installed copy, in a later version; until then the HUD
-//! is drawn plainly and the mode is silent.
+//! MW2's own sounds and HUD art come from the player's own install folder
+//! (the mod's optional `mw2` need, see `mw2_assets`); without it the mode is
+//! silent and its HUD is drawn plainly. The gun, hands and animations are a
+//! later part.
 
 use bevy::math::{Mat4, Quat, Vec2, Vec3};
 use kh2mod::input::{
@@ -13,6 +14,7 @@ use kh2mod::input::{
 };
 use kh2mod::{Color, attack, camera, control, enemies, hud, player, world};
 
+use crate::mw2_assets::{Assets, Picture};
 use crate::options;
 
 /// Eye height above Sora's feet (field units; he is about 171 tall).
@@ -67,6 +69,25 @@ const KEY_BASE: u32 = 0x4d57_0000;
 /// struck each tick of the blast.
 const RIFLE_ROW: u16 = 196;
 const BLAST_ROW: u16 = 1910;
+/// The reload's sounds, at ticks left of the 130: lift, magazine out,
+/// magazine in, bolt.
+const RELOAD_SOUNDS: [(u32, &str); 4] = [
+    (RELOAD_TICKS, "reload_lift"),
+    (RELOAD_TICKS - 22, "reload_out"),
+    (RELOAD_TICKS - 72, "reload_in"),
+    (RELOAD_TICKS - 104, "reload_bolt"),
+];
+/// Field units between footsteps, walking and sprinting.
+const STRIDE: f32 = 70.;
+const SPRINT_STRIDE: f32 = 95.;
+/// The squad's call-outs: at most one in this many ticks.
+const CALLOUT_TICKS: u32 = 150;
+/// A Heartless this near and ahead is "contact".
+const CONTACT_RANGE: f32 = 1500.;
+/// Ticks the damage overlay shows after a hit.
+const DAMAGE_TICKS: u32 = 70;
+/// The earned-streak splash's ticks.
+const SPLASH_TICKS: u32 = 170;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Streak {
@@ -89,6 +110,33 @@ impl Streak {
             Streak::Predator => "Predator Missile",
         }
     }
+
+    /// Its stinger and announcer line when earned, and the announcer's
+    /// line when used (`mw2_assets` names).
+    fn sounds(self) -> (&'static str, &'static str, &'static str) {
+        match self {
+            Streak::Uav => ("earned_uav", "vo_earned_uav", "vo_use_uav"),
+            Streak::CarePackage => ("earned_care", "vo_earned_care", "vo_use_care"),
+            Streak::Predator => ("earned_predator", "vo_earned_predator", "vo_use_predator"),
+        }
+    }
+
+    /// Its icon: earned, not earned, and ready (an animated dpad sheet).
+    fn icons(self) -> (&'static str, &'static str, &'static str) {
+        match self {
+            Streak::Uav => ("specialty_uav", "specialty_uav_locked", "dpad_ks_uav"),
+            Streak::CarePackage => (
+                "specialty_care_package",
+                "specialty_care_package_locked",
+                "dpad_care_package",
+            ),
+            Streak::Predator => (
+                "specialty_predator_missile",
+                "specialty_predator_missile_locked",
+                "dpad_hellfire_missile",
+            ),
+        }
+    }
 }
 
 /// A line that floats up and fades (points, call-outs).
@@ -100,6 +148,9 @@ struct Popup {
 }
 
 pub struct Mw2 {
+    /// A test run: aim at the nearest Heartless, fire and use rewards
+    /// without input (the `test-mw2.txt` hook).
+    pub test: bool,
     active: bool,
     position: Vec3,
     vertical: f32,
@@ -133,11 +184,40 @@ pub struct Mw2 {
     /// The area's floors for the minimap (top view), read once an area.
     floors: Vec<[Vec2; 3]>,
     resync: bool,
+    /// MW2's sounds and pictures (empty without the install).
+    assets: Assets,
+    /// The install's art is there: draw MW2's HUD, not the plain one.
+    art: bool,
+    /// Sounds waiting to play: ticks left, name, gain.
+    queue: Vec<(u32, &'static str, f32)>,
+    volume: f32,
+    callouts: bool,
+    /// Ticks until the squad may speak again, and who spoke last (0
+    /// Donald, 1 Goofy).
+    callout_wait: u32,
+    last_speaker: u8,
+    /// Distance walked since the last footstep; ticks sprinting.
+    stride: f32,
+    sprinting: u32,
+    /// Ticks until the next heartbeat while hurt, and whether hurt.
+    heartbeat: u32,
+    hurt: bool,
+    /// Heartless already called out in this area.
+    seen: Vec<u32>,
+    /// The damage overlay's ticks left and where the blow came from (a
+    /// direction in the field, None: unknown).
+    damage: u32,
+    damage_from: Option<Vec2>,
+    /// The earned-streak splash.
+    splash: Option<(Streak, u32)>,
+    /// The Care Package on its way (ticks to landing).
+    care: Option<u32>,
 }
 
 impl Default for Mw2 {
     fn default() -> Mw2 {
         Mw2 {
+            test: false,
             active: false,
             position: Vec3::ZERO,
             vertical: 0.,
@@ -164,6 +244,22 @@ impl Default for Mw2 {
             popups: Vec::new(),
             floors: Vec::new(),
             resync: false,
+            assets: Assets::default(),
+            art: false,
+            queue: Vec::new(),
+            volume: 1.,
+            callouts: true,
+            callout_wait: 0,
+            last_speaker: 0,
+            stride: 0.,
+            sprinting: 0,
+            heartbeat: 0,
+            hurt: false,
+            seen: Vec::new(),
+            damage: 0,
+            damage_from: None,
+            splash: None,
+            care: None,
         }
     }
 }
@@ -187,8 +283,56 @@ impl Mw2 {
         self.active
     }
 
+    /// MW2's sounds and pictures are in the cache (prepared at the start).
+    pub fn use_install(&mut self) {
+        self.art = true;
+    }
+
+    /// Plays an MW2 sound at the mode's volume (nothing without the install).
+    fn play(&mut self, name: &str, gain: f32) {
+        let _ = self.assets.play(name, gain * self.volume, 0.);
+    }
+
+    /// Plays a sound a few ticks from now.
+    fn later(&mut self, ticks: u32, name: &'static str, gain: f32) {
+        self.queue.push((ticks, name, gain));
+    }
+
+    /// A squad call-out ("reload", "contact", "kill") from Donald or Goofy,
+    /// as MW2's teammates call out: `chance` of it, one at a time, never too
+    /// often. Donald is heard on the left, Goofy on the right (the game does
+    /// not tell a mod where the party stands).
+    fn callout(&mut self, what: &str, chance: f32) {
+        if !self.callouts || self.callout_wait > 0 || self.random() * 0.5 + 0.5 > chance {
+            return;
+        }
+        // Mostly the other one than last time.
+        let speaker = if self.random() < -0.2 {
+            self.last_speaker
+        } else {
+            1 - self.last_speaker
+        };
+        self.last_speaker = speaker;
+        let (who, pan) = if speaker == 0 {
+            ("donald", -0.3)
+        } else {
+            ("goofy", 0.3)
+        };
+        let name = format!("{who}_{what}");
+        if self.assets.play(&name, 0.9 * self.volume, pan).is_some() {
+            self.callout_wait = CALLOUT_TICKS;
+        }
+    }
+
     pub fn enter(&mut self) {
         self.active = true;
+        if self.art {
+            self.assets.upload();
+        }
+        self.seen.clear();
+        self.damage = 0;
+        self.splash = None;
+        self.play("raise", 0.8);
         self.position = Vec3::from_array(player::position());
         self.yaw = player::yaw();
         self.pitch = 0.;
@@ -210,6 +354,8 @@ impl Mw2 {
         self.active = false;
         self.predator = None;
         self.blast = None;
+        self.care = None;
+        self.queue.clear();
         control::lock(false);
         control::clear_pose();
         camera::release();
@@ -221,15 +367,34 @@ impl Mw2 {
     /// his place and the new room's floors on the next running tick.
     pub fn area_changed(&mut self) {
         self.resync = true;
+        self.seen.clear();
+    }
+
+    /// Sora lost HP: MW2's damage overlay, pointing at the nearest
+    /// Heartless (the game does not say who struck).
+    pub fn hit(&mut self) {
+        if !self.active {
+            return;
+        }
+        self.damage = DAMAGE_TICKS;
+        let here = Vec2::new(self.position.x, self.position.z);
+        self.damage_from = enemies::all()
+            .into_iter()
+            .filter(|e| e.alive)
+            .map(|e| Vec2::new(e.position[0], e.position[2]) - here)
+            .min_by(|a, b| a.length_squared().total_cmp(&b.length_squared()));
     }
 
     /// An enemy lost HP: at 0 it is a kill even when the game reuses its
     /// slot for the next Heartless before it is ever seen defeated.
-    pub fn dealt(&mut self, enemy: u32, damage: i32) {
+    pub fn dealt(&mut self, enemy: u32, _damage: i32) {
         if !self.active {
             return;
         }
-        let hp = enemies::all().into_iter().find(|e| e.id == enemy).map(|e| e.hp);
+        let hp = enemies::all()
+            .into_iter()
+            .find(|e| e.id == enemy)
+            .map(|e| e.hp);
         if hp.is_some_and(|hp| hp <= 0) {
             self.enemy_defeated(enemy);
         }
@@ -238,6 +403,9 @@ impl Mw2 {
     /// Sora was knocked out: the streak is lost, as on dying in MW2.
     pub fn died(&mut self) {
         self.streak = 0;
+        if self.active {
+            self.play("death", 1.);
+        }
     }
 
     /// An enemy fell: a kill of Sora's when his shots hit it lately (the
@@ -247,7 +415,8 @@ impl Mw2 {
             return;
         }
         let now = kh2mod::tick();
-        self.hits.retain(|&(_, t)| now.saturating_sub(t) <= CREDIT_TICKS);
+        self.hits
+            .retain(|&(_, t)| now.saturating_sub(t) <= CREDIT_TICKS);
         let Some(i) = self.hits.iter().position(|&(id, _)| id == enemy) else {
             return;
         };
@@ -257,14 +426,26 @@ impl Mw2 {
         // Scavenger: a kill gives back a magazine.
         self.reserve = (self.reserve + MAGAZINE).min(RESERVE * 2);
         self.popup(format!("+{KILL_POINTS}"), Color(255, 230, 90, 255));
+        let mut earned = false;
         for (kills, reward) in Streak::ALL {
             if self.streak == kills {
+                earned = true;
                 self.rewards.push(reward);
-                self.say(
-                    &format!("{} ready", reward.name()),
-                    Color(255, 255, 255, 255),
-                );
+                self.splash = Some((reward, SPLASH_TICKS));
+                if !self.art {
+                    self.say(
+                        &format!("{} ready", reward.name()),
+                        Color(255, 255, 255, 255),
+                    );
+                }
+                // MW2's stinger, then the announcer.
+                let (stinger, voice, _) = reward.sounds();
+                self.play(stinger, 0.9);
+                self.later(40, voice, 1.);
             }
+        }
+        if !earned {
+            self.callout("kill", 0.5);
         }
     }
 
@@ -295,6 +476,29 @@ impl Mw2 {
 
     /// One tick of MW2 mode while the field runs.
     pub fn tick(&mut self, o: &options::Mw2) {
+        self.volume = o.volume;
+        self.callouts = o.callouts;
+        self.callout_wait = self.callout_wait.saturating_sub(1);
+        self.damage = self.damage.saturating_sub(1);
+        if let Some((_, left)) = &mut self.splash {
+            *left -= 1;
+            if *left == 0 {
+                self.splash = None;
+            }
+        }
+        let mut due = Vec::new();
+        self.queue.retain_mut(|(left, name, gain)| {
+            *left = left.saturating_sub(1);
+            if *left == 0 {
+                due.push((*name, *gain));
+            }
+            *left > 0
+        });
+        for (name, gain) in due {
+            self.play(name, gain);
+        }
+        self.health_sounds();
+        self.spot_heartless();
         if self.resync {
             self.resync = false;
             self.position = Vec3::from_array(player::position());
@@ -313,6 +517,50 @@ impl Mw2 {
         }
     }
 
+    /// MW2's low-health heartbeat and breathing under a third of Sora's HP,
+    /// and a breath of relief when he is better.
+    fn health_sounds(&mut self) {
+        let (hp, max) = (player::hp(), player::max_hp());
+        if max <= 0 {
+            return;
+        }
+        let hurt = hp > 0 && hp * 3 < max;
+        if hurt {
+            self.heartbeat = self.heartbeat.saturating_sub(1);
+            if self.heartbeat == 0 {
+                self.heartbeat = 66;
+                self.play("heartbeat", 0.8);
+                if kh2mod::tick().is_multiple_of(2) {
+                    self.later(20, "hurt_breath", 0.6);
+                }
+            }
+        } else if self.hurt && hp > 0 {
+            self.play("better_breath", 0.6);
+        }
+        self.hurt = hurt;
+    }
+
+    /// The first time a Heartless comes near and ahead in this area, the
+    /// squad calls "contact".
+    fn spot_heartless(&mut self) {
+        let forward = Vec2::new(self.yaw.sin(), self.yaw.cos());
+        let here = Vec2::new(self.position.x, self.position.z);
+        let mut spotted = false;
+        for e in enemies::all().into_iter().filter(|e| e.alive) {
+            if self.seen.contains(&e.id) {
+                continue;
+            }
+            let d = Vec2::new(e.position[0], e.position[2]) - here;
+            if d.length() < CONTACT_RANGE && d.normalize_or_zero().dot(forward) > 0.6 {
+                self.seen.push(e.id);
+                spotted = true;
+            }
+        }
+        if spotted {
+            self.callout("contact", 0.8);
+        }
+    }
+
     /// While a menu is open: hold the view, draw nothing new.
     pub fn hold(&mut self, o: &options::Mw2) {
         self.view(o);
@@ -322,6 +570,9 @@ impl Mw2 {
     fn look(&mut self, o: &options::Mw2) {
         let keys = |neg: Key, pos: Key| key_down(pos) as i32 as f32 - key_down(neg) as i32 as f32;
         let x = axis(Axis::RightX) + keys(Key::Left, Key::Right);
+        if self.test {
+            self.aim_at_nearest();
+        }
         let mut y = axis(Axis::RightY) + keys(Key::Down, Key::Up);
         if o.invert {
             y = -y;
@@ -335,6 +586,7 @@ impl Mw2 {
         self.yaw -= x.clamp(-1., 1.) * speed + mx * mouse;
         self.pitch = (self.pitch + y.clamp(-1., 1.) * speed - my * mouse).clamp(-1.4, 1.4);
         self.kick *= SETTLE;
+        let was_ads = self.ads;
         let trigger = axis(Axis::L2) > 0.5 || key_down(Key::MouseRight);
         if o.hold_to_aim {
             self.ads = trigger && self.reloading == 0;
@@ -343,6 +595,9 @@ impl Mw2 {
         }
         if self.reloading > 0 {
             self.ads = false;
+        }
+        if self.ads != was_ads {
+            self.play(if self.ads { "ads_in" } else { "ads_out" }, 0.5);
         }
         let target = if self.ads { 1. } else { 0. };
         self.ads_blend += (target - self.ads_blend) * 0.3;
@@ -387,10 +642,13 @@ impl Mw2 {
             }
         }
         let jump = button_pressed(Button::South) || key_pressed(Key::Space);
+        let was_grounded = self.grounded;
         if self.grounded && jump {
             self.vertical = JUMP;
             self.grounded = false;
+            self.play("jump", 0.6);
         }
+        let falling = self.vertical;
         self.vertical -= GRAVITY;
         let mut next = self.position + step + Vec3::Y * self.vertical;
         // The floor under the next place: stand on it when within a step
@@ -404,6 +662,31 @@ impl Mw2 {
                 self.grounded = true;
             }
             _ => self.grounded = false,
+        }
+        if self.grounded && !was_grounded && falling < -2. {
+            self.play("land", 0.8);
+            self.stride = 0.;
+        }
+        // Footsteps by the distance walked; a breath after a long sprint.
+        if self.grounded {
+            self.stride += step.with_y(0.).length();
+            let stride = if sprint { SPRINT_STRIDE } else { STRIDE };
+            if self.stride >= stride {
+                self.stride = 0.;
+                let gain = if self.ads { 0.35 } else { 0.6 };
+                self.play("step", gain);
+                if sprint {
+                    self.play("gear", 0.3);
+                }
+            }
+        }
+        if sprint && step.length_squared() > 1. {
+            self.sprinting += 1;
+        } else {
+            if self.sprinting > 150 {
+                self.play("sprint_breath", 0.6);
+            }
+            self.sprinting = 0;
         }
         // Never fall out of the room: a long way down, back to the start.
         if next.y < self.position.y - 3000. {
@@ -422,6 +705,11 @@ impl Mw2 {
         self.cooldown = self.cooldown.saturating_sub(1);
         self.hit_marker = self.hit_marker.saturating_sub(1);
         if self.reloading > 0 {
+            for (at, name) in RELOAD_SOUNDS {
+                if self.reloading == at {
+                    self.play(name, 0.8);
+                }
+            }
             self.reloading -= 1;
             if self.reloading == 0 {
                 let take = (MAGAZINE - self.magazine).min(self.reserve);
@@ -433,14 +721,26 @@ impl Mw2 {
         let reload = button_pressed(Button::West) || key_pressed(Key::R);
         if (reload || self.magazine == 0) && self.magazine < MAGAZINE && self.reserve > 0 {
             self.reloading = RELOAD_TICKS;
+            self.callout("reload", 0.7);
             return;
         }
-        let fire = axis(Axis::R2) > 0.5 || key_down(Key::MouseLeft) || button_down(Button::R1);
-        if !fire || self.cooldown > 0 || self.magazine == 0 {
+        let fire = axis(Axis::R2) > 0.5
+            || key_down(Key::MouseLeft)
+            || button_down(Button::R1)
+            || (self.test && kh2mod::tick() % 240 < 150);
+        if !fire || self.cooldown > 0 {
+            return;
+        }
+        if self.magazine == 0 {
+            // Out of everything: the trigger clicks.
+            self.cooldown = 20;
+            self.play("dry_fire", 0.8);
             return;
         }
         self.cooldown = FIRE_TICKS;
         self.magazine -= 1;
+        self.play("fire", 0.9);
+        self.play("fire_tail", 0.3);
         self.shots = self.shots.wrapping_add(1);
         let kick = RECOIL * (1. - 0.5 * self.ads_blend);
         self.kick = (self.kick + kick).min(0.08);
@@ -474,6 +774,7 @@ impl Mw2 {
                 }
                 if o.hit_markers {
                     self.hit_marker = 12;
+                    self.play("hit_marker", 0.9);
                 }
             }
         }
@@ -484,11 +785,27 @@ impl Mw2 {
     fn use_streak(&mut self) {
         if let Some((at, left)) = &mut self.predator {
             *left -= 1;
-            if *left == 0 {
-                let at = *at;
+            let (at, left) = (*at, *left);
+            if left == 45 {
+                self.play("predator_boost", 0.8);
+            }
+            if left == 0 {
                 self.predator = None;
                 self.blast = Some((at, BLAST_TICKS));
+                self.play("explosion", 1.);
                 self.say("Predator Missile hit", Color(255, 120, 80, 255));
+            }
+        }
+        if let Some(left) = &mut self.care {
+            *left -= 1;
+            if *left == 0 {
+                self.care = None;
+                self.play("care_drop", 1.);
+                // The crate's usual gifts, at once (no crate is drawn yet).
+                self.magazine = MAGAZINE;
+                self.reserve = RESERVE * 2;
+                control::set_hp(player::max_hp());
+                self.say("Care Package: ammo and health", Color(140, 220, 120, 255));
             }
         }
         // The blast: one attack a tick (each its own, so each can hurt) for
@@ -508,21 +825,30 @@ impl Mw2 {
             }
         }
         self.uav = self.uav.saturating_sub(1);
-        if !(button_pressed(Button::Right) || key_pressed(Key::Digit5)) || self.rewards.is_empty() {
+        if self.uav > 0 && self.uav % 120 == 119 {
+            // The sweep's ping as it passes.
+            self.play("uav_ping", 0.4);
+        }
+        let test_use = self.test && kh2mod::tick() % 300 == 0;
+        if !(button_pressed(Button::Right) || key_pressed(Key::Digit5) || test_use)
+            || self.rewards.is_empty()
+        {
             return;
         }
         let reward = self.rewards.remove(0);
+        self.play("call_in", 0.7);
+        self.later(30, reward.sounds().2, 1.);
         match reward {
             Streak::Uav => {
                 self.uav = UAV_TICKS;
                 self.say("UAV online", Color(140, 220, 120, 255));
             }
             Streak::CarePackage => {
-                // Stand-in until the crate can be drawn: its usual gifts at once.
-                self.magazine = MAGAZINE;
-                self.reserve = RESERVE * 2;
-                control::set_hp(player::max_hp());
-                self.say("Care Package: ammo and health", Color(140, 220, 120, 255));
+                // Marker smoke, then the crate lands: its usual gifts (a
+                // stand-in until the helicopter and crate can be drawn).
+                self.play("care_smoke", 0.4);
+                self.care = Some(150);
+                self.say("Care Package inbound", Color(140, 220, 120, 255));
             }
             Streak::Predator => {
                 let from = self.eye();
@@ -543,8 +869,23 @@ impl Mw2 {
                     }
                 }
                 self.predator = Some((at, 90));
+                self.play("predator_launch", 0.8);
                 self.say("Predator Missile inbound", Color(255, 120, 80, 255));
             }
+        }
+    }
+
+    /// Test runs: turn toward the nearest live Heartless.
+    fn aim_at_nearest(&mut self) {
+        let eye = self.eye();
+        let nearest = enemies::all()
+            .into_iter()
+            .filter(|e| e.alive)
+            .map(|e| Vec3::from_array(e.position) + Vec3::Y * (TARGET_HEIGHT * 0.5) - eye)
+            .min_by(|a, b| a.length_squared().total_cmp(&b.length_squared()));
+        if let Some(d) = nearest {
+            self.yaw = d.x.atan2(d.z);
+            self.pitch = (d.y / d.with_y(0.).length().max(1.)).atan();
         }
     }
 
@@ -568,6 +909,11 @@ impl Mw2 {
     }
 
     fn draw_hud(&mut self, o: &options::Mw2) {
+        if self.art && self.assets.picture("hud_m4carbine").is_some() {
+            self.draw_art_hud(o);
+            self.draw_popups();
+            return;
+        }
         let white = Color(255, 255, 255, 230);
         // Crosshair: four ticks that spread with movement, gone when aiming.
         if self.ads_blend < 0.5 {
@@ -683,7 +1029,11 @@ impl Mw2 {
             );
         }
         self.draw_minimap();
-        // Popups float up and fade.
+        self.draw_popups();
+    }
+
+    /// Popups float up and fade.
+    fn draw_popups(&mut self) {
         for p in &mut self.popups {
             let a = (p.left * 4).min(255) as u8;
             hud::text_with(
@@ -699,6 +1049,417 @@ impl Mw2 {
             p.y -= 0.3;
         }
         self.popups.retain(|p| p.left > 0);
+    }
+
+    /// MW2's HUD with its own pictures from the install: the crosshair
+    /// ticks (MW2 draws them as plain lines too), the hit marker, the ammo
+    /// counter with the M4A1's icon and a bullet for each round, the kill
+    /// streak icons, the minimap with its compass, the damage overlay and
+    /// the earned-streak splash.
+    fn draw_art_hud(&mut self, o: &options::Mw2) {
+        let a = &self.assets;
+        let [left, top, right, bottom] = hud::canvas();
+        let white = Color(255, 255, 255, 230);
+        // The damage overlay: blood at the screen's edges and an arc
+        // toward where the blow came from.
+        if self.damage > 0 {
+            let f = self.damage as f32 / DAMAGE_TICKS as f32;
+            if let Some(p) = a.picture("blood_splatter") {
+                image(
+                    p,
+                    left,
+                    top,
+                    right - left,
+                    bottom - top,
+                    [0., 0., 1., 1.],
+                    Color(255, 255, 255, (f * 220.) as u8),
+                );
+            }
+            if let (Some(p), Some(from)) = (a.picture("hit_direction"), self.damage_from) {
+                // The blow's direction relative to the view: up is ahead.
+                let (s, c) = (self.yaw.sin(), self.yaw.cos());
+                let ahead = from.x * s + from.y * c;
+                let side = -from.x * c + from.y * s;
+                let angle = side.atan2(ahead);
+                let r = 150.;
+                rotated(
+                    p,
+                    640. + angle.sin() * r,
+                    360. - angle.cos() * r,
+                    128.,
+                    64.,
+                    angle,
+                    Color(255, 255, 255, (f * 255.) as u8),
+                );
+            }
+        }
+        // Crosshair: four ticks that spread with movement, gone when aiming.
+        if self.ads_blend < 0.5 {
+            let gap = 10. + 30. * HIP_SPREAD * (1. - self.ads_blend) * 10. * 0.3 + self.kick * 300.;
+            let (cx, cy) = (640., 360.);
+            hud::rect(cx - gap - 12., cy - 1., 12., 2., white);
+            hud::rect(cx + gap, cy - 1., 12., 2., white);
+            hud::rect(cx - 1., cy - gap - 12., 2., 12., white);
+            hud::rect(cx - 1., cy + gap, 2., 12., white);
+        }
+        if self.hit_marker > 0
+            && o.hit_markers
+            && let Some(p) = a.picture("damage_feedback")
+        {
+            // The marker is the picture's top half (a square cross).
+            let alpha = (self.hit_marker * 25).min(255) as u8;
+            image(
+                p,
+                620.,
+                340.,
+                40.,
+                40.,
+                [0., 0., 1., 0.5],
+                Color(255, 255, 255, alpha),
+            );
+        }
+        // Ammo, bottom right: the rounds as bullets, the counts, the gun.
+        let x0 = right - 40.;
+        if let Some(p) = a.picture("hud_m4carbine") {
+            image(
+                p,
+                x0 - 150.,
+                bottom - 132.,
+                150.,
+                75.,
+                [0., 0., 1., 1.],
+                white,
+            );
+        }
+        if let Some(p) = a.picture("hud_bullets_rifle") {
+            // The picture is a column of 15 rounds lying tip left, fading
+            // in toward the bottom; each round is drawn standing, tip up,
+            // from the last (fully drawn) one, spent ones dimmed.
+            let (w, h, gap) = (6., 26., 1.5);
+            for i in 0..MAGAZINE {
+                let x = x0 - 290. + (i as f32) * (w + gap);
+                let live = i < self.magazine;
+                let tint = if live {
+                    white
+                } else {
+                    Color(255, 255, 255, 40)
+                };
+                let (v0, v1) = (121. / 128., 127. / 128.);
+                let y = bottom - 52.;
+                let v = |x: f32, y: f32, u: f32, vv: f32| hud::Vertex {
+                    x,
+                    y,
+                    u,
+                    v: vv,
+                    color: tint,
+                };
+                hud::triangles(
+                    Some(p.texture),
+                    &[
+                        v(x, y, 0., v0),
+                        v(x + w, y, 0., v1),
+                        v(x, y + h, 1., v0),
+                        v(x + w, y, 0., v1),
+                        v(x + w, y + h, 1., v1),
+                        v(x, y + h, 1., v0),
+                    ],
+                    false,
+                );
+            }
+        }
+        hud::text_with(
+            x0,
+            bottom - 56.,
+            26.,
+            white,
+            1.,
+            hud::Face::Bold,
+            &self.magazine.to_string(),
+        );
+        hud::text_with(
+            x0,
+            bottom - 28.,
+            16.,
+            Color(255, 255, 255, 170),
+            1.,
+            hud::Face::Bold,
+            &self.reserve.to_string(),
+        );
+        if self.reloading > 0 {
+            hud::text_with(640., 420., 20., white, 0.5, hud::Face::Bold, "Reloading...");
+        } else if self.magazine == 0 && self.reserve == 0 {
+            hud::text_with(
+                640.,
+                420.,
+                20.,
+                Color(255, 90, 90, 255),
+                0.5,
+                hud::Face::Bold,
+                "No ammo",
+            );
+        } else if self.magazine < MAGAZINE / 4 {
+            hud::text_with(
+                640.,
+                420.,
+                18.,
+                Color(255, 220, 90, 255),
+                0.5,
+                hud::Face::Bold,
+                "Press X / R to reload",
+            );
+        }
+        // Kill streaks, bottom left: earned and not-yet icons, and the
+        // oldest waiting one animated above them (MW2's d-pad icon).
+        let x1 = left + 40.;
+        for (i, (kills, reward)) in Streak::ALL.iter().enumerate() {
+            let (earned_icon, locked_icon, _) = reward.icons();
+            let earned = self.streak >= *kills || self.rewards.contains(reward);
+            let name = if earned { earned_icon } else { locked_icon };
+            if let Some(p) = a.picture(name) {
+                image(
+                    p,
+                    x1,
+                    bottom - 60. - i as f32 * 46.,
+                    40.,
+                    40.,
+                    [0., 0., 1., 1.],
+                    white,
+                );
+            }
+        }
+        if let Some(next) = self.rewards.first()
+            && let Some(p) = a.picture(next.icons().2)
+        {
+            // An 8 x 4 sheet of 48-pixel frames.
+            let frame = (kh2mod::tick() / 2 % 32) as f32;
+            let (c, r) = (frame % 8., (frame / 8.).floor());
+            image(
+                p,
+                x1 + 50.,
+                bottom - 150.,
+                56.,
+                56.,
+                [c / 8., r / 4., (c + 1.) / 8., (r + 1.) / 4.],
+                white,
+            );
+            hud::text_with(
+                x1 + 112.,
+                bottom - 132.,
+                16.,
+                Color(255, 255, 255, 220),
+                0.,
+                hud::Face::Bold,
+                &format!("{} - D-pad Right / 5", next.name()),
+            );
+        }
+        // Score, under the minimap as in MW2's free-for-all.
+        hud::text_with(
+            MAP_X,
+            MAP_Y + MAP_SIZE + 26.,
+            18.,
+            white,
+            0.,
+            hud::Face::Bold,
+            &format!("{}   Streak {}", self.score, self.streak),
+        );
+        // The earned-streak splash, top centre.
+        if let Some((reward, left)) = self.splash
+            && let Some(p) = a.picture(reward.icons().0)
+        {
+            let shown = SPLASH_TICKS - left;
+            let alpha = (left.min(shown * 3).min(40) as f32 / 40. * 255.) as u8;
+            let size = 96. + 30. * (1. - (shown.min(10) as f32 / 10.));
+            image(
+                p,
+                640. - size / 2.,
+                120. - size / 2. + 48.,
+                size,
+                size,
+                [0., 0., 1., 1.],
+                Color(255, 255, 255, alpha),
+            );
+            hud::text_with(
+                640.,
+                230.,
+                24.,
+                Color(255, 255, 255, alpha),
+                0.5,
+                hud::Face::Bold,
+                reward.name(),
+            );
+            hud::text_with(
+                640.,
+                258.,
+                15.,
+                Color(255, 255, 255, alpha / 4 * 3),
+                0.5,
+                hud::Face::Body,
+                "Press D-pad Right / 5 to use",
+            );
+        }
+        self.draw_art_minimap();
+    }
+
+    /// MW2's minimap pictures around the KH2 room's floors.
+    fn draw_art_minimap(&self) {
+        let a = &self.assets;
+        let range = if self.uav > 0 {
+            MAP_RANGE * 1.6
+        } else {
+            MAP_RANGE
+        };
+        let scale = MAP_SIZE / (2. * range);
+        let centre = Vec2::new(MAP_X + MAP_SIZE / 2., MAP_Y + MAP_SIZE / 2.);
+        if let Some(p) = a.picture("minimap_background") {
+            image(
+                p,
+                MAP_X - 6.,
+                MAP_Y - 6.,
+                MAP_SIZE + 12.,
+                MAP_SIZE + 12.,
+                [0., 0., 1., 1.],
+                Color(255, 255, 255, 235),
+            );
+        } else {
+            hud::rect(MAP_X, MAP_Y, MAP_SIZE, MAP_SIZE, Color(20, 26, 20, 200));
+        }
+        let (s, c) = (self.yaw.sin(), self.yaw.cos());
+        let here = Vec2::new(self.position.x, self.position.z);
+        let to_map = |p: Vec2| {
+            let d = p - here;
+            let ahead = d.x * s + d.y * c;
+            let right = -d.x * c + d.y * s;
+            centre + Vec2::new(right, -ahead) * scale
+        };
+        let inside = |p: Vec2| {
+            (p.x - centre.x).abs() <= MAP_SIZE / 2. && (p.y - centre.y).abs() <= MAP_SIZE / 2.
+        };
+        let floor = Color(150, 170, 150, 110);
+        let mut vertices = Vec::new();
+        for tri in &self.floors {
+            let m = tri.map(to_map);
+            if !m.iter().all(|p| inside(*p)) {
+                continue;
+            }
+            for p in m {
+                vertices.push(hud::Vertex {
+                    x: p.x,
+                    y: p.y,
+                    u: 0.,
+                    v: 0.,
+                    color: floor,
+                });
+            }
+        }
+        for chunk in vertices.chunks(3 * 4000) {
+            hud::triangles(None, chunk, false);
+        }
+        if let Some(p) = a.picture("minimap_scanlines") {
+            image(
+                p,
+                MAP_X,
+                MAP_Y,
+                MAP_SIZE,
+                MAP_SIZE,
+                [0., 0., 1., 1.],
+                Color(255, 255, 255, 90),
+            );
+        }
+        // The UAV's sweep: a bright line with its fading trail.
+        if self.uav > 0 {
+            let sweep = ((self.uav % 120) as f32 / 120.) * MAP_SIZE;
+            let x = MAP_X + MAP_SIZE - sweep;
+            match a.picture("compass_radarline") {
+                Some(p) => {
+                    let w = 40f32.min(MAP_X + MAP_SIZE - x);
+                    // The picture fades toward its left; the trail follows
+                    // the line, which moves left.
+                    image(
+                        p,
+                        x,
+                        MAP_Y,
+                        w,
+                        MAP_SIZE,
+                        [1., 0., 1. - w / 40., 1.],
+                        Color(140, 255, 140, 200),
+                    );
+                }
+                None => hud::rect(x, MAP_Y, 2., MAP_SIZE, Color(140, 220, 120, 160)),
+            }
+        }
+        let enemy = a.picture("compassping_enemyfiring");
+        for e in enemies::all().into_iter().filter(|e| e.alive) {
+            let p = to_map(Vec2::new(e.position[0], e.position[2]));
+            if inside(p) {
+                match enemy {
+                    // The dot is the middle half of the picture.
+                    Some(pic) => image(
+                        pic,
+                        p.x - 11.,
+                        p.y - 11.,
+                        22.,
+                        22.,
+                        [0., 0., 1., 1.],
+                        Color::WHITE,
+                    ),
+                    None => hud::rect(p.x - 3.5, p.y - 3.5, 7., 7., Color(230, 40, 40, 255)),
+                }
+            }
+        }
+        if let Some(p) = a.picture("compassping_player") {
+            image(
+                p,
+                centre.x - 11.,
+                centre.y - 11.,
+                22.,
+                22.,
+                [0., 0., 1., 1.],
+                Color::WHITE,
+            );
+        }
+        // The compass strip above the map, turning with the view (a quarter
+        // of the circle shown; the picture covers the whole of it).
+        if let Some(p) = a.picture("minimap_tickertape_256x16") {
+            let heading = (-self.yaw / std::f32::consts::TAU).rem_euclid(1.);
+            let (u0, u1) = (heading - 0.125, heading + 0.125);
+            let (x, y, w, h) = (MAP_X, MAP_Y - 24., MAP_SIZE, 16.);
+            // The window may wrap past either end of the strip.
+            let parts: [(f32, f32); 2] = if u0 < 0. {
+                [(u0 + 1., 1.), (0., u1)]
+            } else if u1 > 1. {
+                [(u0, 1.), (0., u1 - 1.)]
+            } else {
+                [(u0, u1), (0., 0.)]
+            };
+            let mut at = x;
+            for (a0, a1) in parts {
+                let part = (a1 - a0) / 0.25 * w;
+                if part > 0. {
+                    image(
+                        p,
+                        at,
+                        y,
+                        part,
+                        h,
+                        [a0, 0., a1, 1.],
+                        Color(255, 255, 255, 220),
+                    );
+                    at += part;
+                }
+            }
+            hud::rect(x + w / 2. - 1., y + h, 2., 5., Color(255, 255, 255, 220));
+        }
+        if self.uav > 0 {
+            hud::text_with(
+                MAP_X + MAP_SIZE,
+                MAP_Y + MAP_SIZE + 8.,
+                14.,
+                Color(140, 220, 120, 255),
+                1.,
+                hud::Face::Bold,
+                "UAV",
+            );
+        }
     }
 
     fn draw_minimap(&self) {
@@ -805,6 +1566,31 @@ impl Mw2 {
         ];
         hud::triangles(None, &arrow, false);
     }
+}
+
+/// Part of a picture in a rectangle.
+fn image(p: Picture, x: f32, y: f32, w: f32, h: f32, uv: [f32; 4], tint: Color) {
+    hud::image_part(p.texture, x, y, w, h, uv, tint);
+}
+
+/// A whole picture centred on (cx, cy), turned by `angle` (clockwise).
+fn rotated(p: Picture, cx: f32, cy: f32, w: f32, h: f32, angle: f32, tint: Color) {
+    let (s, c) = angle.sin_cos();
+    let corner = |dx: f32, dy: f32, u: f32, v: f32| hud::Vertex {
+        x: cx + dx * c - dy * s,
+        y: cy + dx * s + dy * c,
+        u,
+        v,
+        color: tint,
+    };
+    let (hw, hh) = (w / 2., h / 2.);
+    let (a, b, cc, d) = (
+        corner(-hw, -hh, 0., 0.),
+        corner(hw, -hh, 1., 0.),
+        corner(-hw, hh, 0., 1.),
+        corner(hw, hh, 1., 1.),
+    );
+    hud::triangles(Some(p.texture), &[a, b, cc, b, d, cc], false);
 }
 
 /// A thick line as two triangles.

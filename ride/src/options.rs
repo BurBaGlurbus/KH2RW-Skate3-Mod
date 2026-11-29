@@ -30,8 +30,7 @@ pub struct Skating {
     pub bail_on_hit: bool,
 }
 
-/// MW2 mode's settings. MW2 mode itself is not built yet: these are kept
-/// for it.
+/// MW2 mode's settings.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Mw2 {
     pub enabled: bool,
@@ -44,6 +43,10 @@ pub struct Mw2 {
     pub hold_to_aim: bool,
     pub hud: bool,
     pub hit_markers: bool,
+    /// MW2's sounds, 0..=1.
+    pub volume: f32,
+    /// Donald and Goofy call out as MW2's squad does.
+    pub callouts: bool,
 }
 
 fn pick<T: Copy>(id: &str, list: &[T]) -> T {
@@ -94,6 +97,8 @@ impl Mw2 {
             hold_to_aim: settings::get("mw2.aim").unwrap_or(0) == 0,
             hud: toggle("mw2.hud", true),
             hit_markers: toggle("mw2.hit_markers", true),
+            volume: settings::get("mw2.volume").unwrap_or(10).clamp(0, 10) as f32 / 10.,
+            callouts: toggle("mw2.callouts", true),
         }
     }
 

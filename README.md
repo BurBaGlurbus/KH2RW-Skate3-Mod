@@ -31,7 +31,7 @@ every ride starts at once.
 | Tab | Back | session marker menu |
 | 1 / 2 | LB + D-pad Down / Up | place marker / go to marker |
 
-## MW2 mode (first part)
+## MW2 mode
 
 Turn **MW2 mode** on in the camp menu (Abilities, MW2), then press its button in the field
 (R3 or T by default; M and 4 are the game's own Start keys on PC). Sora is seen from his
@@ -43,11 +43,26 @@ X / R reload. Shots hit the room's Heartless; each of Sora's own kills is 100 po
 oldest). The minimap shows Sora and the Heartless (red) in the KH2 room. No MW2 map is
 loaded.
 
-Not in this version: MW2's own sounds, HUD art, guns, hands and animations. They will
-be read from the player's own installed copy of MW2 (2009). Until then the mode is
-silent, its HUD is drawn plainly, Sora's body is not drawn, and the Care Package and
-Predator Missile act at once without their models. Looking needs arrows or the right
-stick (the game gives mods no mouse movement yet).
+MW2's own sounds and HUD art come from **your own installed Modern Warfare 2 (2009)**:
+on the Mods screen, select Skate 3 Riding and choose its **Modern Warfare 2 (2009) install
+folder** (the folder with `main` and `zone`; optional). The next start reads only the
+pieces MW2 mode uses, read-only, into the mod's cache (about 10 MB, a second or two):
+
+- sounds: the M4A1's shot, dry fire and reload, the hit marker, footsteps, jump and
+  landing, sprint and low-health breathing with the heartbeat, aiming, the kill-streak
+  stingers and the announcer's "UAV / Care Package / Predator" lines, the call-in, the
+  UAV's ping, the Care Package's smoke and landing, the Predator's launch and blast;
+- Donald and Goofy call out as MW2's squad does ("Reloading!", "Contact!", kill
+  confirmations), in two of MW2's multiplayer voices (Donald left, Goofy right). Turn
+  it off with **Donald and Goofy call-outs**; **MW2 sounds** sets the volume;
+- HUD: the hit marker, the M4A1's icon and a bullet for each round, the kill-streak
+  icons (earned, not yet, and the waiting one animated), the minimap frame, scan lines,
+  compass, player arrow, enemy pings and UAV sweep, the damage overlay with the hit
+  direction, and the earned-streak splash.
+
+Without the folder the mode is silent with a plain HUD. Not in this version: MW2's gun,
+hands and animations (Sora's body is not drawn in first person), and the Care Package's
+helicopter and crate and the Predator's missile models (they act without them).
 
 ## Install
 
@@ -130,14 +145,15 @@ $env:WASM_CLANG = "C:\path\to\clang.exe"
   (Apache-2.0).
 - The EA-XMA decoder (`crates/skate-xma`) ports FFmpeg's `wmaprodec.c` XMA2 decoder
   (LGPL-2.1-or-later) and vgmstream's EA SNR handling (`ea_eaac.c`, ISC).
-- Skate 3 belongs to Electronic Arts; Kingdom Hearts to Square Enix and Disney. Neither
-  game's files are here.
+- Skate 3 belongs to Electronic Arts; Kingdom Hearts to Square Enix and Disney; Call of
+  Duty: Modern Warfare 2 to Activision. No game's files are here.
 
 ## Layout
 
 | Folder | What | License |
 | --- | --- | --- |
-| `ride/` | the mod: getting on and off, input, the rider's pose on Sora, the camera, sound, the trick display (`score.rs`) | GPL-3.0-only |
+| `ride/` | the mod: getting on and off, input, the rider's pose on Sora, the camera, sound, the trick display (`score.rs`), MW2 mode (`mw2.rs`, its install pieces in `mw2_assets.rs`) | GPL-3.0-only |
+| `crates/iw4-assets` | reads MW2 (2009)'s fast files, iwd archives, iwi images and wavs, by name (the layouts as observed in the PC install) | GPL-3.0-only |
 | `ride/src/rig.rs` | rider-to-Sora bone retarget, from the rewrite's removed `skate_rig.rs` | Apache-2.0 origin, here GPL-3.0-only |
 | `crates/skate-sim`, `crates/skate-disc` | the Skate 3 simulation and disc setup, as the rewrite carried them before T767 | GPL-3.0-only |
 | `crates/skate-source` | the rewrite's Xbox 360 disc image reader | Apache-2.0 origin |
@@ -154,5 +170,7 @@ sounds too, decoding EA-XMA with `skate-xma` instead of running vgmstream.
 
 A file `test-ride.txt` in the mod's cache holding a tick number makes the mod get on at
 that tick and push from then on (with an ollie every three seconds), logging Sora's
-position, state and trick count every second. It is for
-unattended checks of the game; players never need it.
+position, state and trick count every second. A file `test-mw2.txt` holding a tick makes
+the mod enter MW2 mode then (with MW2 mode turned on in its settings), aim at the nearest
+Heartless, fire in bursts and use earned rewards by itself. Both are for unattended
+checks of the game; players never need them.

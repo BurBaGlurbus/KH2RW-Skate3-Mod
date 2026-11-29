@@ -18,6 +18,7 @@ mod board;
 mod disc;
 mod marker;
 mod mw2;
+mod mw2_assets;
 mod options;
 mod rig;
 mod score;
@@ -77,6 +78,10 @@ struct SkateMod {
     /// Test runs only: a cache file `test-ride.txt` with the tick to get on
     /// (and push from then on), for unattended checks without a keyboard.
     test_start: Option<u64>,
+    /// Test runs only: a cache file `test-mw2.txt` with the tick to enter
+    /// MW2 mode, which then aims at the nearest Heartless, fires and uses
+    /// its kill-streak rewards by itself.
+    test_mw2: Option<u64>,
     state: State,
     prepared: bool,
     /// None until loaded (or when loading failed: the next ride tries again).
@@ -98,16 +103,27 @@ impl Mod for SkateMod {
         let test_start = kh2mod::cache::read("test-ride.txt")
             .ok()
             .and_then(|b| String::from_utf8_lossy(&b).trim().parse().ok());
+        let test_mw2 = kh2mod::cache::read("test-mw2.txt")
+            .ok()
+            .and_then(|b| String::from_utf8_lossy(&b).trim().parse().ok());
         let mut m = SkateMod {
             options: options::Skating::read(),
             mw2: mw2::Mw2::default(),
             test_start,
+            test_mw2,
             state: State::Off,
             prepared: false,
             skate: None,
             greet: false,
             notice: None,
         };
+        // MW2 mode's sounds and HUD art, from the player's MW2 folder when
+        // chosen (optional: without it MW2 mode is silent and plain).
+        match mw2_assets::prepare() {
+            Ok(true) => m.mw2.use_install(),
+            Ok(false) => log::info("No MW2 folder chosen: MW2 mode is silent, with a plain HUD."),
+            Err(e) => log::warn(&format!("MW2 mode's sounds and HUD art are off: {e}")),
+        }
         match disc::prepare(Path::new(ROOT)) {
             Ok(()) => m.prepared = true,
             Err(e) => say(&mut m, &e),
@@ -139,7 +155,10 @@ impl Mod for SkateMod {
                     left_area = true;
                     self.mw2.area_changed();
                 }
-                Event::HitTaken { .. } => hit = true,
+                Event::HitTaken { .. } => {
+                    hit = true;
+                    self.mw2.hit();
+                }
                 Event::PlayerKo => {
                     knocked_out = true;
                     self.mw2.died();
@@ -160,8 +179,12 @@ impl Mod for SkateMod {
             } else if !field.loading() {
                 self.mw2.hold(&mw2);
             }
-        } else if mw2.enabled && mw2.pressed() && field.running() && matches!(self.state, State::Off) {
+        } else if field.running()
+            && matches!(self.state, State::Off)
+            && ((mw2.enabled && mw2.pressed()) || self.test_mw2 == Some(kh2mod::tick()))
+        {
             self.mw2.enter();
+            self.mw2.test = self.test_mw2.is_some();
             let (b, k) = (options::button_name(mw2.button), options::key_name(mw2.key));
             say(self, &format!("MW2 mode. WASD / left stick move, arrows / right stick look, RT or mouse fire, LT aim, X / R reload, {k} (or {b}) leaves."));
         }

@@ -2,7 +2,7 @@
   "name": "Skate 3 Riding",
   "author": "KH2 Re:Written",
   "version": "0.1",
-  "description": "Press J (or L3; change it in the camp menu's Abilities, Skating) in the field to ride Skate 3's skateboard as Sora, with Skate 3's physics, animations, camera, skater sounds and trick display, read from your own Skate 3 disc image.\nSora rides his Keyblade as the board, and tricks hit enemies.\nSpace pushes, WASD steers, arrows flick tricks, Tab opens the session marker, the ride key again gets off.",
+  "description": "Press J (or L3; change it in the camp menu's Abilities, Skating) in the field to ride Skate 3's skateboard as Sora, with Skate 3's physics, animations, camera, skater sounds and trick display, read from your own Skate 3 disc image.\nSora rides his Keyblade as the board, and tricks hit enemies.\nSpace pushes, WASD steers, arrows flick tricks, Tab opens the session marker, the ride key again gets off.\nMW2 mode (camp menu, Abilities, MW2): first person with an M4A1 against the Heartless, kill streaks and a minimap; its sounds and HUD art come from your own Modern Warfare 2 (2009) install folder when you choose it on the Mods screen.",
   "code": "mod.wasm",
   "api": "1.1",
   "license": "GPL-3.0-only",
@@ -28,6 +28,12 @@
       "title": "Skate 3 Xbox 360 disc image (.iso)",
       "kind": "file",
       "why": "The riding, its animations and camera are read from your own copy of Skate 3."
+    },
+    {
+      "id": "mw2",
+      "title": "Modern Warfare 2 (2009) install folder",
+      "kind": "folder",
+      "why": "Optional: MW2 mode's sounds and HUD art are read from your own copy of MW2. Without it MW2 mode is silent, with a plain HUD."
     }
   ],
   "limits": {
@@ -290,6 +296,21 @@
         {
           "id": "hit_markers",
           "title": "Hit markers",
+          "kind": "toggle",
+          "default": 1
+        },
+        {
+          "id": "volume",
+          "title": "MW2 sounds",
+          "kind": "number",
+          "min": 0,
+          "max": 10,
+          "step": 1,
+          "default": 10
+        },
+        {
+          "id": "callouts",
+          "title": "Donald and Goofy call-outs",
           "kind": "toggle",
           "default": 1
         }
