@@ -199,6 +199,21 @@ pub fn loaded_sounds<'a>(
     }
 }
 
+/// The zone's first `len` bytes (fewer when it is shorter).
+pub fn head(mut zone: impl Read, len: usize) -> Result<Vec<u8>, Error> {
+    let mut buf = vec![0u8; len];
+    let mut got = 0;
+    while got < len {
+        let n = zone.read(&mut buf[got..])?;
+        if n == 0 {
+            break;
+        }
+        got += n;
+    }
+    buf.truncate(got);
+    Ok(buf)
+}
+
 /// The zone bytes around the first place `marker` is found: up to `before`
 /// bytes ahead of it and `after` bytes from it. None when it is not there.
 pub fn region(

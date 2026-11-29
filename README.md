@@ -69,9 +69,15 @@ pieces MW2 mode uses, read-only, into the mod's cache (about 10 MB, a second or 
   streak splash and damage overlay are placed by MW2's code and scripts, not its menus:
   those are placed by this mod.
 
-Without the folder the mode is silent with a plain HUD. Not in this version: MW2's gun,
-hands and animations (Sora's body is not drawn in first person), and the Care Package's
-helicopter and crate and the Predator's missile models (they act without them).
+- The rifle: MW2's own M4A1 view model (`viewmodel_m4` in `common_mp.ff`: its bare
+  surfaces, the attachments it also carries left out) with its colour picture, drawn at
+  the hip, on its sights when aiming, kicking with each shot and lowered through a
+  reload. This needs the game's host API 1.2 (a mod's own meshes).
+
+Without the folder the mode is silent with a plain HUD and no rifle. Not in this version:
+MW2's hands and its animations (the rifle is held still by the mod, and Sora's body is
+not drawn in first person), and the Care Package's helicopter and crate and the
+Predator's missile models (they act without them).
 
 ## Install
 

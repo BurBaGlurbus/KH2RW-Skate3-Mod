@@ -94,6 +94,11 @@ const CONTACT_RANGE: f32 = 1500.;
 const DAMAGE_TICKS: u32 = 70;
 /// The earned-streak splash's ticks.
 const SPLASH_TICKS: u32 = 170;
+/// The rifle's origin from the eye in inches (right, up, forward): at the
+/// hip, and aiming (its rear sight, 4.95 inches over its origin, on the
+/// screen's centre).
+const GUN_HIP: [f32; 3] = [3.4, -5.6, 8.];
+const GUN_AIM: [f32; 3] = [0., -4.95, 5.];
 /// MW2's fonts: the ammo count's, the messages', the small hints'.
 const BIG: &str = "fonts/hudBigFont";
 const OBJECTIVE: &str = "fonts/objectiveFont";
@@ -583,6 +588,7 @@ impl Mw2 {
         self.use_streak();
         self.view(o);
         self.hide_sora();
+        self.draw_gun();
         if o.hud {
             self.draw_hud(o);
         }
@@ -636,6 +642,7 @@ impl Mw2 {
     pub fn hold(&mut self, o: &options::Mw2) {
         self.view(o);
         self.hide_sora();
+        self.draw_gun();
     }
 
     fn look(&mut self, o: &options::Mw2) {
@@ -961,6 +968,38 @@ impl Mw2 {
             self.yaw = d.x.atan2(d.z);
             self.pitch = (d.y / d.with_y(0.).length().max(1.)).atan();
         }
+    }
+
+    /// MW2's rifle in front of the view: low and to the right at the hip,
+    /// its sights on the screen's centre when aiming, pushed back by each
+    /// shot's kick, and lowered out of sight through the middle of a reload.
+    fn draw_gun(&self) {
+        let Some(gun) = self.assets.gun() else {
+            return;
+        };
+        let pitch = (self.pitch + self.kick).min(1.45);
+        let forward = forward_of(self.yaw, pitch);
+        let right = Vec3::new(-self.yaw.cos(), 0., self.yaw.sin());
+        let up = right.cross(forward);
+        // Inches: right, up, forward of the eye to the rifle's own origin.
+        let hip = Vec3::new(GUN_HIP[0], GUN_HIP[1], GUN_HIP[2]);
+        let aim = Vec3::new(GUN_AIM[0], GUN_AIM[1], GUN_AIM[2]);
+        let mut at = hip.lerp(aim, self.ads_blend);
+        at.z -= self.kick * 30.;
+        if self.reloading > 0 {
+            // Down at the start, back up at the end.
+            let t = self.reloading as f32 / RELOAD_TICKS as f32;
+            let down = (t * 5.).min((1. - t) * 5.).clamp(0., 1.);
+            at.y -= down * 7.;
+        }
+        let origin = self.eye() + (right * at.x + up * at.y + forward * at.z) * 2.54;
+        let m = Mat4::from_cols(
+            right.extend(0.),
+            up.extend(0.),
+            forward.extend(0.),
+            origin.extend(1.),
+        );
+        let _ = gun.show(&m.to_cols_array(), kh2mod::mesh::FRONT);
     }
 
     fn view(&self, o: &options::Mw2) {
