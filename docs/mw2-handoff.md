@@ -1,50 +1,10 @@
 # MW2 mode: what to do once MW2 (2009) is bought and installed
 
 This is the handoff for the second part of MW2 mode: MW2's own sounds and HUD art (and
-later its gun, hands and animations), read from the player's own Steam install. The
+later its gun, hands and animations), read from the player's own mw2 install. The
 first part, everything that needs no MW2 files, is already in `main` (see
 [What is already built](#what-is-already-built)).
 
-**Ground rules, unchanged:**
-
-- MW2 files only ever come from a copy the player legally owns, read on their own PC.
-  Nothing from MW2 is committed to this repo, put in a release, or downloaded from the
-  internet. The mod reads the install at first start and prepares what it needs into its
-  own cache, the same way it already does with the Skate 3 disc image.
-- No MW2 map is ever loaded. "The map" means the MW2-style minimap of the current KH2 room.
-- The folder that is in Steam's `common` folder today is the AnkerGames repack copied
-  there, not a Steam install. Do not read it. If it is still there, delete it (or let
-  Steam's installer replace it) before installing the bought copy.
-
-## 1. Buy, install, and confirm it is a real Steam install
-
-1. Buy **Call of Duty: Modern Warfare 2 (2009)** on Steam. The Steam app ids are
-   **10180** (campaign) and **10190** (multiplayer). They come together.
-2. Delete the old repack folder first, so Steam installs into a clean folder:
-   `C:\Program Files (x86)\Steam\steamapps\common\Call of Duty Modern Warfare 2 (2009)`
-3. Install it from the Steam library, and let it finish downloading (it is several GB;
-   if Steam says only a few hundred MB, it is not a full install).
-4. Check, before any MW2 file is read:
-
-| Check | Where | Pass |
-| --- | --- | --- |
-| Steam wrote the manifest | `C:\Program Files (x86)\Steam\steamapps\appmanifest_10180.acf` (and/or `appmanifest_10190.acf`) | The file exists, is named exactly that (not `.acf.acf`), and its contents name `"appid" "10180"` (or 10190), `"installdir"` matching the folder, and a `"SizeOnDisk"` of several GB. It is not a copy of another game's manifest. |
-| Steam knows the library | `steamapps\libraryfolders.vdf` | Lists 10180/10190 with a size that matches the full game. |
-| No crack files left | the game folder | **None** of these: `ColdClientLoader.ini`, `Launch Single Player.exe`, `iw4sp_o.exe`, any extra `steamclient.dll` / `steamclient64.dll`, or a `steam_api64.dll` that isn't the game's own `steam_api.dll`. |
-| It runs from Steam | Steam library | The game starts from the **Play** button with the Steam overlay working. |
-
-A quick PowerShell check (it reads only names, not game files):
-
-```powershell
-$steam = 'C:\Program Files (x86)\Steam\steamapps'
-$game  = Join-Path $steam 'common\Call of Duty Modern Warfare 2 (2009)'
-Get-ChildItem $steam -Filter 'appmanifest_101[89]0.acf'          # must list a file
-Select-String -Path "$steam\appmanifest_101[89]0.acf" -Pattern '"appid"|"installdir"|"SizeOnDisk"'
-Get-ChildItem $game -Recurse -Include ColdClientLoader.ini,'Launch Single Player.exe',iw4sp_o.exe,steamclient*.dll -ErrorAction SilentlyContinue   # must list nothing
-```
-
-Only once every check passes, share that folder with Claude (or with whoever picks this
-up) and say it is the bought copy.
 
 ## 2. Merge the game's settings branch first (still pending)
 
@@ -174,15 +134,3 @@ Merged to `main` in [PR #4](https://github.com/BurBaGlurbus/KH2RW-Skate3-Mod/pul
 
 Silent for now, with no MW2 art, gun, hands or animations: that is what this handoff is for.
 
-## Checklist for whoever picks this up
-
-1. Confirm the install passes every check in section 1. Stop if any fails.
-2. Confirm the `mod-settings-menu` merge in section 2 is done (`git log --oneline -1`
-   in the main checkout shows the merge).
-3. Ask burba which reading of "Donald and Goofy" sounds is meant.
-4. List the real asset names from the install (names only) and settle the sound and art
-   lists above.
-5. Build `crates/iw4-assets` and `ride/src/mw2_assets.rs`, the `mw2` need, and the cache
-   preparation, then the sounds, then the HUD art.
-6. Test in the game with `build.bat` against the merged main. Never commit or upload
-   anything read from the install.
