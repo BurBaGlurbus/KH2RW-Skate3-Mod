@@ -1,4 +1,7 @@
-# Skate 3 Riding — a code mod for Kingdom Hearts II Re:Written
+# Common Vibeslop Rust Mod — a code mod for Kingdom Hearts II Re:Written
+
+Skate 3 riding and an MW2 mode for Sora. The file is still `skate3-ride.kh2mod`, so the
+choices and cache of an earlier copy carry over.
 
 > **Terms.** Code mods for Kingdom Hearts II Re:Written are open source and free: this
 > mod's source is published under GPL-3.0-only, it is never sold, and it contains no
@@ -99,10 +102,10 @@ crate and the Predator's missile models (they act without them).
 
 1. Build `skate3-ride.kh2mod` (below; no release file is published yet) and put it in
    the game's mods folder.
-2. On the title screen open **MODS**, select **Skate 3 Riding**, press **Right** and
-   choose your Skate 3 Xbox 360 disc image (`.iso`). (On Linux or Android, write its path
-   into `mods.json`, as the game's modding tutorial shows.)
-3. Restart the game. The first start reads the disc and prepares about 340 MB into the
+2. On the title screen open **MODS**, turn **Common Vibeslop Rust Mod** on and restart
+   when asked. As the game starts it asks you to locate your Skate 3 Xbox 360 disc image
+   (`.iso`), then your Modern Warfare 2 (2009) folder, each with Locate or Skip.
+3. The first start after that reads the disc and prepares about 340 MB into the
    mod's cache (`<data folder>/mod-cache/skate3-ride`; about 170 MB of it is the decoded
    sounds); later starts skip this. Each start then loads the sounds from the cache once.
 

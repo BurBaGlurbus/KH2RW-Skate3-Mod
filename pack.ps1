@@ -1,4 +1,4 @@
-# Builds the Skate 3 Riding code mod and packs it: out\skate3-ride.kh2mod.
+# Builds the Common Vibeslop Rust Mod code mod and packs it: out\skate3-ride.kh2mod.
 #   .\pack.ps1                      build and pack
 #   .\pack.ps1 -Install <mods dir>  also copy it there as a folder mod
 # Needs Rust (rust-toolchain.toml installs 1.99.0 + wasm32-unknown-unknown)

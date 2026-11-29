@@ -94,7 +94,7 @@ pub fn prepare(root: &Path) -> Result<(), String> {
     let size = match needs::size(NEED) {
         Ok(n) => n,
         Err(kh2mod::Error::Missing) => {
-            return Err("Skate 3 Riding needs your Skate 3 disc image: the game asks for it as it starts (or choose it in the launcher's Settings: hold Shift as the game starts).".into());
+            return Err("Common Vibeslop Rust Mod needs your Skate 3 disc image: the game asks for it as it starts (or choose it in the launcher's Settings: hold Shift as the game starts).".into());
         }
         Err(e) => return Err(format!("Your Skate 3 disc image could not be read ({e}).")),
     };
