@@ -55,10 +55,15 @@ const MAP_Y: f32 = 30.;
 const MAP_SIZE: f32 = 220.;
 const MAP_RANGE: f32 = 2000.;
 const UAV_TICKS: u32 = 30 * 60;
-/// MW2's minimap with the install's art: its gap from the top-left corner
-/// and its size (as MW2 places it at 1280 x 720).
-const ART_MAP_INSET: f32 = 8.;
+/// MW2's minimap with the install's art: its place from the top-left
+/// corner and its size (as MW2 places it at 1280 x 720).
+const ART_MAP_X: f32 = 103.;
+const ART_MAP_Y: f32 = 61.;
 const ART_MAP_SIZE: f32 = 150.;
+/// Points a rank on the XP bar (MW2's bar fills toward the next rank).
+const XP_STEP: u32 = 1000;
+/// Ticks a kill stays in the kill feed.
+const FEED_TICKS: u32 = 300;
 /// A Predator Missile's blast: its reach and how many ticks it strikes.
 const BLAST_RADIUS: f32 = 400.;
 const BLAST_TICKS: u32 = 40;
@@ -223,6 +228,8 @@ pub struct Mw2 {
     /// The last shot's tail, cut by the next shot so a burst keeps few
     /// voices playing (the hit marker's tick must never be the one dropped).
     tail: Option<sound::Voice>,
+    /// Sora's kills in the kill feed: ticks left each, newest first.
+    feed: Vec<u32>,
 }
 
 impl Default for Mw2 {
@@ -272,6 +279,7 @@ impl Default for Mw2 {
             splash: None,
             care: None,
             tail: None,
+            feed: Vec::new(),
         }
     }
 }
@@ -457,6 +465,8 @@ impl Mw2 {
         // Scavenger: a kill gives back a magazine.
         self.reserve = (self.reserve + MAGAZINE).min(RESERVE * 2);
         self.popup(format!("+{KILL_POINTS}"), Color(255, 230, 90, 255));
+        self.feed.insert(0, FEED_TICKS);
+        self.feed.truncate(4);
         let mut earned = false;
         for (kills, reward) in Streak::ALL {
             if self.streak == kills {
@@ -511,6 +521,8 @@ impl Mw2 {
         self.callouts = o.callouts;
         self.callout_wait = self.callout_wait.saturating_sub(1);
         self.damage = self.damage.saturating_sub(1);
+        self.feed.iter_mut().for_each(|t| *t = t.saturating_sub(1));
+        self.feed.retain(|&t| t > 0);
         if let Some((_, left)) = &mut self.splash {
             *left -= 1;
             if *left == 0 {
@@ -1132,12 +1144,15 @@ impl Mw2 {
         }
         // Crosshair: four ticks that spread with movement, gone when aiming.
         if self.ads_blend < 0.5 {
-            let gap = 10. + 30. * HIP_SPREAD * (1. - self.ads_blend) * 10. * 0.3 + self.kick * 300.;
-            let (cx, cy) = (640., 360.);
-            hud::rect(cx - gap - 12., cy - 1., 12., 2., white);
-            hud::rect(cx + gap, cy - 1., 12., 2., white);
-            hud::rect(cx - 1., cy - gap - 12., 2., 12., white);
-            hud::rect(cx - 1., cy + gap, 2., 12., white);
+            // MW2's hip crosshair: four short ticks well apart, opening
+            // with the kick.
+            let gap = 20. + 40. * (1. - self.ads_blend) + self.kick * 300.;
+            let (cx, cy, t, w) = (640., 360., 7., 2.);
+            let tick = Color(255, 255, 255, 200);
+            hud::rect(cx - gap - t, cy - w / 2., t, w, tick);
+            hud::rect(cx + gap, cy - w / 2., t, w, tick);
+            hud::rect(cx - w / 2., cy - gap - t, w, t, tick);
+            hud::rect(cx - w / 2., cy + gap, w, t, tick);
         }
         if self.hit_marker > 0
             && o.hit_markers
@@ -1155,13 +1170,14 @@ impl Mw2 {
                 Color(255, 255, 255, alpha),
             );
         }
-        self.draw_art_minimap(left + ART_MAP_INSET, top + ART_MAP_INSET);
-        // Bottom right. The compass arc's centre, and the weapon bar drawn
-        // so its arc (centre 456, 66 and radius 64 in the picture) sits on it.
-        let (cx, cy) = (right - 73., bottom - 53.);
+        self.draw_art_minimap(left + ART_MAP_X, top + ART_MAP_Y);
+        // Bottom right, above the XP bar: the rounds as small bars, the
+        // reserve count with the grenades under it, and the weapon bar's
+        // line into the compass circle (its arc centred 456, 66 with radius
+        // 64 in the picture), the d-pad slot inside it.
+        let (cx, cy) = (right - 169., bottom - 108.);
         let radius = 54.;
-        // The line starts where the bars do (MW2 shows no line before them).
-        let x0 = right - 374.;
+        let x0 = right - 414.;
         if let Some(p) = a.picture("hud_weaponbar") {
             let s = radius / 64.;
             let u0 = (456. - (cx - x0) / s) / 524.;
@@ -1176,75 +1192,151 @@ impl Mw2 {
             );
         }
         if let Some(p) = a.picture("compass_letters") {
-            compass_ring(p, cx, cy, 0.73, self.yaw);
+            compass_ring(p, cx, cy, 0.6, self.yaw);
         }
-        // A bar for each round: bright while loaded, dark once fired.
-        let (bar_w, pitch, bar_h) = (3.5, 5.93, 21.);
-        for i in 0..MAGAZINE {
-            let color = if i < self.magazine {
-                Color(220, 220, 220, 230)
-            } else {
-                Color(70, 70, 70, 170)
-            };
-            hud::rect(x0 + i as f32 * pitch, bottom - 77., bar_w, bar_h, color);
-        }
-        self.write(
-            BIG,
-            right - 189.,
-            bottom - 80.,
-            34.,
-            white,
-            0.,
-            &self.reserve.to_string(),
+        // The d-pad slot: a dark disc with its arrow; the waiting reward's
+        // icon beside it.
+        disc(cx, cy + 4., 19., Color(30, 30, 30, 170));
+        let arrow = Color(240, 200, 40, 255);
+        let v = |x: f32, y: f32| hud::Vertex {
+            x,
+            y,
+            u: 0.,
+            v: 0.,
+            color: arrow,
+        };
+        hud::triangles(
+            None,
+            &[
+                v(cx + 13., cy - 1.),
+                v(cx + 21., cy + 4.),
+                v(cx + 13., cy + 9.),
+            ],
+            false,
         );
-        // The lethal and tactical icons under the count (a frag and a
-        // flash, as MW2's default class carries).
-        if let Some(p) = a.picture("hud_us_grenade") {
-            image(
-                p,
-                right - 188.,
-                bottom - 49.,
-                26.,
-                26.,
-                [0., 0., 1., 1.],
-                white,
-            );
-        }
-        if let Some(p) = a.picture("hud_us_flashgrenade") {
-            image(
-                p,
-                right - 155.,
-                bottom - 48.,
-                24.,
-                24.,
-                [0., 0., 1., 1.],
-                white,
-            );
-        }
-        // The oldest waiting kill-streak reward: MW2's animated d-pad icon
-        // above the ammo (an 8 x 4 sheet of 48-pixel frames).
         if let Some(next) = self.rewards.first()
             && let Some(p) = a.picture(next.icons().2)
         {
+            // An 8 x 4 sheet of 48-pixel frames.
             let frame = (kh2mod::tick() / 2 % 32) as f32;
             let (c, r) = (frame % 8., (frame / 8.).floor());
             image(
                 p,
-                right - 100.,
-                bottom - 210.,
-                56.,
-                56.,
+                cx + 24.,
+                cy - 12.,
+                32.,
+                32.,
                 [c / 8., r / 4., (c + 1.) / 8., (r + 1.) / 4.],
                 white,
             );
             self.write(
                 SMALL,
-                right - 106.,
-                bottom - 190.,
-                15.,
+                cx + 40.,
+                cy - 34.,
+                13.,
                 Color(255, 255, 255, 200),
                 1.,
                 &format!("{}  D-pad Right / 5", next.name()),
+            );
+        }
+        let (bar_w, pitch, bar_h) = (2.4, 4.03, 15.);
+        for i in 0..MAGAZINE {
+            let color = if i < self.magazine {
+                Color(225, 225, 225, 235)
+            } else {
+                Color(70, 70, 70, 170)
+            };
+            hud::rect(x0 + i as f32 * pitch, cy - 6. - bar_h, bar_w, bar_h, color);
+        }
+        self.write(
+            BIG,
+            cx - radius - 5.,
+            cy - 31.,
+            46.,
+            white,
+            1.,
+            &self.reserve.to_string(),
+        );
+        // The lethal and tactical icons under the count (a frag and a
+        // flash, as MW2's default class carries).
+        if let Some(p) = a.picture("hud_us_grenade") {
+            image(p, right - 287., cy + 1., 22., 22., [0., 0., 1., 1.], white);
+        }
+        if let Some(p) = a.picture("hud_us_flashgrenade") {
+            image(p, right - 262., cy + 2., 20., 20., [0., 0., 1., 1.], white);
+        }
+        // The XP bar along the bottom: ten segments filling toward the next
+        // rank as points come in.
+        let (xl, xr, xy) = (left + 96., right - 117., bottom - 66.);
+        let fill = (self.score % XP_STEP) as f32 / XP_STEP as f32 * (xr - xl);
+        let seg = (xr - xl) / 10.;
+        for k in 0..10 {
+            let sx = xl + k as f32 * seg;
+            hud::rect(sx, xy, seg - 3., 5., Color(40, 40, 40, 140));
+            let lit = (fill - k as f32 * seg).clamp(0., seg - 3.);
+            if lit > 0. {
+                hud::rect(sx, xy, lit, 5., Color(232, 150, 30, 235));
+            }
+        }
+        // Bottom left: the score, with its bar, as MW2's score block, and
+        // the kill feed above it.
+        let (sx, sy) = (left + 190., bottom - 132.);
+        let arrow = |x: f32, y: f32, c: Color| {
+            let v = |x: f32, y: f32| hud::Vertex {
+                x,
+                y,
+                u: 0.,
+                v: 0.,
+                color: c,
+            };
+            hud::triangles(None, &[v(x, y), v(x + 6., y + 5.), v(x, y + 10.)], false);
+        };
+        arrow(sx - 10., sy + 2., Color(180, 230, 120, 230));
+        hud::rect(sx, sy + 14., 210., 2., Color(255, 255, 255, 90));
+        let filled = (self.streak.min(7) as f32 / 7.) * 210.;
+        hud::rect(sx, sy + 14., filled, 2., Color(255, 255, 255, 220));
+        self.write(
+            OBJECTIVE,
+            sx,
+            sy - 3.,
+            18.,
+            white,
+            0.,
+            &self.score.to_string(),
+        );
+        self.write(
+            SMALL,
+            sx,
+            sy + 20.,
+            13.,
+            Color(255, 255, 255, 170),
+            0.,
+            &format!("Streak {}", self.streak),
+        );
+        for (k, &t) in self.feed.iter().enumerate() {
+            let alpha = (t.min(40) as f32 / 40. * 220.) as u8;
+            let y = bottom - 232. + k as f32 * 22.;
+            let fx = left + 105.;
+            self.write(SMALL, fx, y, 15., Color(255, 255, 255, alpha), 0., "Sora");
+            if let Some(p) = a.picture("hud_m4carbine") {
+                image(
+                    p,
+                    fx + 52.,
+                    y - 6.,
+                    50.,
+                    25.,
+                    [0., 0., 1., 1.],
+                    Color(255, 255, 255, alpha),
+                );
+            }
+            self.write(
+                SMALL,
+                fx + 110.,
+                y,
+                15.,
+                Color(200, 200, 200, alpha),
+                0.,
+                "Heartless",
             );
         }
         if self.reloading > 0 {
@@ -1320,7 +1412,7 @@ impl Mw2 {
         };
         let scale = size / (2. * range);
         let centre = Vec2::new(x + size / 2., y + size / 2.);
-        hud::rect(x, y, size, size, Color(28, 36, 30, 230));
+        hud::rect(x, y, size, size, Color(150, 165, 170, 110));
         let (s, c) = (self.yaw.sin(), self.yaw.cos());
         let here = Vec2::new(self.position.x, self.position.z);
         let to_map = |p: Vec2| {
@@ -1331,7 +1423,7 @@ impl Mw2 {
         };
         let inside =
             |p: Vec2| (p.x - centre.x).abs() <= size / 2. && (p.y - centre.y).abs() <= size / 2.;
-        let floor = Color(112, 132, 104, 255);
+        let floor = Color(215, 222, 218, 120);
         let mut vertices = Vec::new();
         for tri in &self.floors {
             let m = tri.map(to_map);
@@ -1569,6 +1661,32 @@ fn compass_ring(p: Picture, cx: f32, cy: f32, scale: f32, yaw: f32) {
         vertices.extend([p0, p1, p2, p1, p3, p2]);
     }
     hud::triangles(Some(p.texture), &vertices, false);
+}
+
+/// A filled circle.
+fn disc(cx: f32, cy: f32, r: f32, color: Color) {
+    let steps = 24;
+    let mut v = Vec::with_capacity(steps * 3);
+    for i in 0..steps {
+        let (a0, a1) = (
+            i as f32 / steps as f32 * std::f32::consts::TAU,
+            (i + 1) as f32 / steps as f32 * std::f32::consts::TAU,
+        );
+        for (x, y) in [
+            (cx, cy),
+            (cx + a0.cos() * r, cy + a0.sin() * r),
+            (cx + a1.cos() * r, cy + a1.sin() * r),
+        ] {
+            v.push(hud::Vertex {
+                x,
+                y,
+                u: 0.,
+                v: 0.,
+                color,
+            });
+        }
+    }
+    hud::triangles(None, &v, false);
 }
 
 /// A thick line as two triangles.

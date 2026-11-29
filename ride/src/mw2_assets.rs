@@ -20,7 +20,7 @@ use std::collections::HashMap;
 
 const NEED: &str = "mw2";
 /// Bump when the list or the cache layout changes: the cache is made again.
-const LIST_VERSION: u32 = 3;
+const LIST_VERSION: u32 = 4;
 const READY: &str = "mw2/ready.txt";
 const LANGUAGES: [&str; 8] = [
     "english", "french", "german", "italian", "spanish", "russian", "polish", "japanese",
@@ -238,6 +238,8 @@ const PICTURES: &[Piece] = &[
     picture("dpad_ks_uav"),
     picture("dpad_care_package"),
     picture("dpad_hellfire_missile"),
+    // The kill feed's weapon icon.
+    picture("hud_m4carbine"),
     // The fonts' atlas.
     picture("gamefonts_pc"),
     // The minimap's sweep and pings.
