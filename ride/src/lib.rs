@@ -18,6 +18,7 @@ mod board;
 mod disc;
 mod marker;
 mod mw2;
+mod mw2_arms;
 mod mw2_assets;
 mod mw2_view;
 mod options;

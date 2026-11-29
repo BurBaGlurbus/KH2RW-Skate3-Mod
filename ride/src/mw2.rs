@@ -14,6 +14,7 @@ use kh2mod::input::{
 };
 use kh2mod::{Color, attack, camera, control, enemies, hud, player, sound, world};
 
+use crate::mw2_arms;
 use crate::mw2_assets::{Assets, Picture, UNIT};
 use crate::mw2_view;
 use crate::options;
@@ -241,6 +242,9 @@ pub struct Mw2 {
     /// its start, sound).
     reload_total: u32,
     reload_sounds: Vec<(u32, &'static str)>,
+    /// Sora's bind skeleton (read once a skeleton).
+    bind: Vec<Mat4>,
+    parents: Vec<i32>,
 }
 
 impl Default for Mw2 {
@@ -297,6 +301,8 @@ impl Default for Mw2 {
             view_input: mw2_view::Input::default(),
             reload_total: RELOAD_TICKS,
             reload_sounds: Vec::new(),
+            bind: Vec::new(),
+            parents: Vec::new(),
         }
     }
 }
@@ -421,6 +427,7 @@ impl Mw2 {
         self.reloading = 0;
         self.floors = read_floors();
         control::lock(true);
+        control::hide_weapon(true);
         hud::hide(hud::ALL);
         input::capture_mouse(true);
         self.say("MW2 mode", Color(140, 220, 120, 255));
@@ -436,6 +443,7 @@ impl Mw2 {
         self.care = None;
         self.queue.clear();
         control::lock(false);
+        control::hide_weapon(false);
         control::clear_pose();
         camera::release();
         hud::hide(0);
@@ -598,8 +606,7 @@ impl Mw2 {
         self.shoot(o);
         self.use_streak();
         self.view(o);
-        self.hide_sora();
-        self.draw_gun(true);
+        self.draw_gun(true, o.sora_arms);
         if o.hud {
             self.draw_hud(o);
         }
@@ -652,8 +659,7 @@ impl Mw2 {
     /// While a menu is open: hold the view, draw nothing new.
     pub fn hold(&mut self, o: &options::Mw2) {
         self.view(o);
-        self.hide_sora();
-        self.draw_gun(false);
+        self.draw_gun(false, o.sora_arms);
     }
 
     fn look(&mut self, o: &options::Mw2) {
@@ -1025,9 +1031,10 @@ impl Mw2 {
         }
     }
 
-    /// MW2's hands and rifle in front of the view, in the pose MW2's own
-    /// animations give them this tick.
-    fn draw_gun(&mut self, step: bool) {
+    /// The view model for this tick: MW2's animation goes on (`step`), the
+    /// hands that hold the rifle are posed (Sora's own arms, or MW2's), and
+    /// the rifle is drawn.
+    fn draw_gun(&mut self, step: bool, sora_arms: bool) {
         let pitch = (self.pitch + self.kick).min(1.45);
         let forward = forward_of(self.yaw, pitch);
         let right = Vec3::new(-self.yaw.cos(), 0., self.yaw.sin());
@@ -1039,7 +1046,13 @@ impl Mw2 {
             if step {
                 v.tick(input);
             }
-            v.draw(eye, right, up, forward);
+            v.settle();
+        }
+        let held = self.pose_sora(sora_arms);
+        if let Some(v) = self.assets.view() {
+            v.own_hands = !held;
+            // Sora's hands are in the room's own depth: the rifle with them.
+            v.draw(eye, right, up, forward, !held);
         }
     }
 
@@ -1051,15 +1064,46 @@ impl Mw2 {
         camera::set_matrix(&m.to_cols_array(), fov);
     }
 
-    /// Sora's own body is not drawn in first person (MW2's hands come with
-    /// the MW2 files): every bone shrunk to a point at his root.
-    fn hide_sora(&self) {
+    /// Sora's body in first person: his own arms on the rifle where MW2's
+    /// animation puts its hands (`sora_arms`, with the view model and his
+    /// usual skeleton), the rest of him shrunk away; else all of him.
+    /// True when his arms hold the rifle.
+    fn pose_sora(&mut self, sora_arms: bool) -> bool {
         let n = player::bone_count();
         if n == 0 {
-            return;
+            return false;
+        }
+        if sora_arms && self.assets.view().is_some() {
+            if self.bind.len() != n {
+                self.bind = player::rest_bones()
+                    .iter()
+                    .map(Mat4::from_cols_array)
+                    .collect();
+                self.parents = player::bone_parents();
+            }
+            if mw2_arms::fits(&self.bind, &self.parents) {
+                // MW2's joints (inches from the eye: x forward, y left, z
+                // up) in Sora's root's space (his left on +X, facing +Z).
+                let pitch = (self.pitch + self.kick).min(1.45);
+                let (sin, cos) = pitch.sin_cos();
+                let view = self.assets.view();
+                let joint = |name: &str| {
+                    let p = view.as_ref()?.joint(name)? * mw2_view::INCH;
+                    Some(Vec3::new(
+                        p.y,
+                        EYE + p.z * cos + p.x * sin,
+                        p.x * cos - p.z * sin,
+                    ))
+                };
+                if let Some(pose) = mw2_arms::pose(&self.bind, &self.parents, &joint) {
+                    control::set_pose(&pose);
+                    return true;
+                }
+            }
         }
         let tiny = Mat4::from_scale(Vec3::splat(1e-4)).to_cols_array();
         control::set_pose(&vec![tiny; n]);
+        false
     }
 
     fn draw_hud(&mut self, o: &options::Mw2) {

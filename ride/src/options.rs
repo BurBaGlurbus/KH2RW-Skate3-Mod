@@ -51,6 +51,8 @@ pub struct Mw2 {
     /// What the rifle carries: `mw2.attachment`'s choice, in mod.json's
     /// order (`mw2_view::ATTACHMENTS`).
     pub attachment: usize,
+    /// Sora's own arms hold the rifle (false: MW2's hands).
+    pub sora_arms: bool,
 }
 
 fn pick<T: Copy>(id: &str, list: &[T]) -> T {
@@ -104,6 +106,7 @@ impl Mw2 {
             volume: settings::get("mw2.volume").unwrap_or(10).clamp(0, 10) as f32 / 10.,
             callouts: toggle("mw2.callouts", false),
             attachment: settings::get("mw2.attachment").unwrap_or(0).max(0) as usize,
+            sora_arms: settings::get("mw2.hands").unwrap_or(0) == 0,
         }
     }
 

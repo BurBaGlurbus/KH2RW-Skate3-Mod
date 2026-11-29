@@ -123,7 +123,7 @@ const ANIMS: [(&str, &str); 16] = [
     ("putaway", "viewmodel_m4_putaway"),
 ];
 /// Field units an inch.
-const INCH: f32 = 2.54;
+pub const INCH: f32 = 2.54;
 /// Ticks one animation fades into the next.
 const FADE: u32 = 6;
 
@@ -396,6 +396,11 @@ pub struct View {
     aim: f32,
     /// What the rifle carries (an index into [`ATTACHMENTS`]).
     attachment: usize,
+    /// The bones by name, and each bone in the model as last posed.
+    names: HashMap<String, usize>,
+    world: Vec<Mat4>,
+    /// MW2's own hands are drawn (not when Sora's arms hold the rifle).
+    pub own_hands: bool,
 }
 
 fn quat(q: [f32; 4]) -> Quat {
@@ -541,6 +546,9 @@ impl View {
             fade: 0,
             aim: 0.,
             attachment: 0,
+            names: names.into_iter().enumerate().map(|(k, n)| (n, k)).collect(),
+            world: Vec::new(),
+            own_hands: true,
         })
     }
 
@@ -642,13 +650,20 @@ impl View {
         self.aim = input.aim;
     }
 
-    /// Skins the meshes to the pose and draws them from the eye, looking
-    /// along `forward` with `right` and `up`.
-    pub fn draw(&mut self, eye: Vec3, right: Vec3, up: Vec3, forward: Vec3) {
+    /// Where a bone is in the view model as last posed: MW2's inches from
+    /// the eye, x forward, y left, z up.
+    pub fn joint(&self, name: &str) -> Option<Vec3> {
+        let m = self.world.get(*self.names.get(name)?)?;
+        Some(m.w_axis.truncate())
+    }
+
+    /// Poses the bones for this tick (before [`View::joint`] and
+    /// [`View::draw`]).
+    pub fn settle(&mut self) {
         let mut pose = self.pose();
         // Aiming: MW2's aim animation moves the bone the hands hang from,
         // as far along it as the aim has come.
-        let (carried, sight, aim_anim) = ATTACHMENTS[self.attachment];
+        let (_, _, aim_anim) = ATTACHMENTS[self.attachment];
         let aim_anim = self
             .anims
             .get(aim_anim)
@@ -683,11 +698,21 @@ impl View {
                 _ => local,
             });
         }
-        let skin: Vec<Mat4> = world
+        self.world = world;
+    }
+
+    /// Skins the meshes to the settled pose and draws them from the eye,
+    /// looking along `forward` with `right` and `up`; `front`: over the
+    /// room (not when Sora's own hands must be able to cover the rifle).
+    pub fn draw(&mut self, eye: Vec3, right: Vec3, up: Vec3, forward: Vec3, front: bool) {
+        let (carried, sight, _) = ATTACHMENTS[self.attachment];
+        let skin: Vec<Mat4> = self
+            .world
             .iter()
             .zip(&self.bones)
             .map(|(w, b)| *w * b.from_rest)
             .collect();
+        let own_hands = self.own_hands;
         // MW2's x forward, y left, z up into the view's right, up, forward.
         let turn = |v: Vec3| Vec3::new(-v.y, v.z, v.x);
         let light = Vec3::new(-0.35, 0.8, -0.45).normalize();
@@ -696,8 +721,11 @@ impl View {
         let iron = if sight { "sight_off" } else { "sight_on" };
         for part in &mut self.parts {
             let g = part.group.as_str();
-            if !(g == "hands" || g == "base" || g == iron || (!carried.is_empty() && g == carried))
-            {
+            let shown = (g == "hands" && own_hands)
+                || g == "base"
+                || g == iron
+                || (!carried.is_empty() && g == carried);
+            if !shown {
                 continue;
             }
             for (v, o) in part.vertices.iter().zip(&mut part.out) {
@@ -729,7 +757,9 @@ impl View {
                 forward.extend(0.),
                 eye.extend(1.),
             );
-            let _ = part.mesh.show(&m.to_cols_array(), mesh::FRONT);
+            let _ = part
+                .mesh
+                .show(&m.to_cols_array(), if front { mesh::FRONT } else { 0 });
         }
     }
 }

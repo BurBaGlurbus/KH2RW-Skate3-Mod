@@ -76,6 +76,12 @@ pieces MW2 mode uses, read-only, into the mod's cache (about 10 MB, a second or 
   reload lasts as long as MW2's animation, with its sounds at the moments the animation
   names. The mod skins the meshes itself each tick and hands them to the game (host API
   1.2, a mod's own meshes).
+- **Hands** (MW2 settings page): Sora's (the default) or MW2's. With Sora's, his own
+  arms hold the rifle: his arm, hand and finger bones are turned onto MW2's hand
+  animation each tick (his hand sits where MW2's does, a glove's thickness out), the
+  rest of his body is not drawn, and the rifle is drawn in the room's depth so his
+  fingers can cover it. This reads Sora's usual skeleton; with another one (or without
+  the MW2 view model) MW2's hands are shown.
 - **Rifle attachment** (MW2 settings page): None, Red Dot Sight, Holographic Sight, ACOG
   Scope, Thermal Scope, Silencer, Grip or Grenade Launcher. The model carries them all;
   the chosen one's parts are shown with their own picture, a sight folds the iron sight,

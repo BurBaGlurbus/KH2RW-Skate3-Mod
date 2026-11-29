@@ -309,6 +309,16 @@
           "default": 10
         },
         {
+          "id": "hands",
+          "title": "Hands",
+          "kind": "choice",
+          "default": 0,
+          "choices": [
+            "Sora's",
+            "MW2's"
+          ]
+        },
+        {
           "id": "attachment",
           "title": "Rifle attachment",
           "kind": "choice",
