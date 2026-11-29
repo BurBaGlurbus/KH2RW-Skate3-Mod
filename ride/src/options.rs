@@ -45,7 +45,8 @@ pub struct Mw2 {
     pub hit_markers: bool,
     /// MW2's sounds, 0..=1.
     pub volume: f32,
-    /// Donald and Goofy call out as MW2's squad does.
+    /// Donald and Goofy call out as MW2's squad does (off unless chosen:
+    /// by default they only follow Sora, as the party does).
     pub callouts: bool,
 }
 
@@ -98,7 +99,7 @@ impl Mw2 {
             hud: toggle("mw2.hud", true),
             hit_markers: toggle("mw2.hit_markers", true),
             volume: settings::get("mw2.volume").unwrap_or(10).clamp(0, 10) as f32 / 10.,
-            callouts: toggle("mw2.callouts", true),
+            callouts: toggle("mw2.callouts", false),
         }
     }
 

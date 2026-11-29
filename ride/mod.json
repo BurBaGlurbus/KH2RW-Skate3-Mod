@@ -312,7 +312,7 @@
           "id": "callouts",
           "title": "Donald and Goofy call-outs",
           "kind": "toggle",
-          "default": 1
+          "default": 0
         }
       ]
     }

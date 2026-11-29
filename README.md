@@ -52,9 +52,10 @@ pieces MW2 mode uses, read-only, into the mod's cache (about 10 MB, a second or 
   landing, sprint and low-health breathing with the heartbeat, aiming, the kill-streak
   stingers and the announcer's "UAV / Care Package / Predator" lines, the call-in, the
   UAV's ping, the Care Package's smoke and landing, the Predator's launch and blast;
-- Donald and Goofy call out as MW2's squad does ("Reloading!", "Contact!", kill
-  confirmations), in two of MW2's multiplayer voices (Donald left, Goofy right). Turn
-  it off with **Donald and Goofy call-outs**; **MW2 sounds** sets the volume;
+- Donald and Goofy follow Sora as the party always does. An optional setting,
+  **Donald and Goofy call-outs** (off by default), has them call out as MW2's squad
+  does ("Reloading!", "Contact!", kill confirmations) in two of MW2's multiplayer voices.
+  **MW2 sounds** sets the volume;
 - HUD: the hit marker, the M4A1's icon and a bullet for each round, the kill-streak
   icons (earned, not yet, and the waiting one animated), the minimap frame, scan lines,
   compass, player arrow, enemy pings and UAV sweep, the damage overlay with the hit
