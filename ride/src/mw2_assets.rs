@@ -13,19 +13,29 @@
 //! (`main\iw_NN.iwd`, `main\localized_<language>_iwNN.iwd`); the HUD
 //! pictures are `images\*.iwi` in the iwds.
 
-use iw4_assets::{Image, Wave, fastfile, iwd::Iwd, iwi, wav};
+use iw4_assets::font::{Font, Glyph};
+use iw4_assets::{Image, Wave, fastfile, font, iwd::Iwd, iwi, wav};
 use kh2mod::{cache, hud, log, needs, sound};
 use std::collections::HashMap;
 
 const NEED: &str = "mw2";
 /// Bump when the list or the cache layout changes: the cache is made again.
-const LIST_VERSION: u32 = 2;
+const LIST_VERSION: u32 = 3;
 const READY: &str = "mw2/ready.txt";
 const LANGUAGES: [&str; 8] = [
     "english", "french", "german", "italian", "spanish", "russian", "polish", "japanese",
 ];
 /// The zone with MW2's multiplayer sounds.
 const ZONE: &str = "localized_common_mp.ff";
+/// The zone with MW2's fonts (their glyph tables; the atlas picture is
+/// `gamefonts_pc` in the iwds).
+const FONT_ZONE: &str = "localized_code_post_gfx_mp.ff";
+/// The HUD's fonts: the ammo count's, the messages', the small hints'.
+pub const FONTS: [&str; 3] = [
+    "fonts/hudBigFont",
+    "fonts/objectiveFont",
+    "fonts/hudSmallFont",
+];
 
 /// Where a piece comes from.
 #[derive(Clone, Copy)]
@@ -228,6 +238,8 @@ const PICTURES: &[Piece] = &[
     picture("dpad_ks_uav"),
     picture("dpad_care_package"),
     picture("dpad_hellfire_missile"),
+    // The fonts' atlas.
+    picture("gamefonts_pc"),
     // The minimap's sweep and pings.
     picture("compass_radarline"),
     picture("compassping_player"),
@@ -239,6 +251,9 @@ fn sound_cache(name: &str, i: usize) -> String {
 }
 fn picture_cache(name: &str) -> String {
     format!("mw2/hud/{name}.rgba")
+}
+fn font_cache(name: &str) -> String {
+    format!("mw2/font/{}.bin", name.trim_start_matches("fonts/"))
 }
 
 fn need_path(path: &str) -> String {
@@ -302,6 +317,27 @@ pub fn prepare() -> Result<bool, String> {
         return Err(e);
     }
     missing.extend(not_found.iter().map(|k| k.to_string()));
+    // The fonts' glyph tables.
+    let font_zone = format!("zone/{language}/{FONT_ZONE}");
+    match needs::File::open(&need_path(&font_zone))
+        .map_err(|e| e.to_string())
+        .and_then(|f| fastfile::open(f).map_err(|e| e.to_string()))
+        .and_then(|mut r| {
+            let mut z = Vec::new();
+            std::io::Read::read_to_end(&mut r, &mut z).map_err(|e| e.to_string())?;
+            Ok(z)
+        }) {
+        Ok(z) => {
+            for name in FONTS {
+                match font::find(&z, name) {
+                    Ok(f) => cache::write(&font_cache(name), &f.to_bytes())
+                        .map_err(|e| format!("The mod's cache could not be written ({e})."))?,
+                    Err(e) => log::warn(&format!("MW2: {e}")),
+                }
+            }
+        }
+        Err(e) => log::warn(&format!("MW2: {font_zone}: {e}")),
+    }
     // Streamed sounds and pictures from the iwds.
     let mut archives = Vec::new();
     for n in 0..16 {
@@ -399,11 +435,20 @@ pub struct Picture {
     pub texture: hud::Texture,
 }
 
-/// The sounds and pictures, uploaded to the game on first use.
+/// A font ready to draw: its glyphs by character.
+struct HudFont {
+    pixel_height: f32,
+    /// The baseline below the text's top, in font pixels.
+    ascent: f32,
+    glyphs: HashMap<u16, Glyph>,
+}
+
+/// The sounds, pictures and fonts, uploaded to the game on first use.
 #[derive(Default)]
 pub struct Assets {
     sounds: HashMap<&'static str, Vec<sound::Sound>>,
     pictures: HashMap<&'static str, Picture>,
+    fonts: HashMap<&'static str, HudFont>,
     uploaded: bool,
     rng: u32,
 }
@@ -452,6 +497,27 @@ impl Assets {
                 self.pictures.insert(p.name, Picture { texture: t });
             }
         }
+        for name in FONTS {
+            let Some(f) = cache::read(&font_cache(name))
+                .ok()
+                .and_then(|b| Font::from_bytes(name, &b))
+            else {
+                continue;
+            };
+            let glyphs: HashMap<u16, Glyph> = f.glyphs.iter().map(|g| (g.letter, *g)).collect();
+            // The capitals' tops, as far above the baseline as they reach.
+            let ascent = glyphs
+                .get(&(b'H' as u16))
+                .map_or(f.pixel_height as f32 * 0.75, |g| -(g.y0 as f32));
+            self.fonts.insert(
+                name,
+                HudFont {
+                    pixel_height: f.pixel_height as f32,
+                    ascent,
+                    glyphs,
+                },
+            );
+        }
         if !self.sounds.is_empty() || !self.pictures.is_empty() {
             log::info(&format!(
                 "MW2: {} sounds and {} HUD pictures loaded.",
@@ -459,6 +525,69 @@ impl Assets {
                 self.pictures.len()
             ));
         }
+    }
+
+    /// Text in one of MW2's fonts ([`FONTS`]) with its top-left at (x, y),
+    /// `size` canvas units for the font's full height; `align` 0 left of x,
+    /// 0.5 centred, 1 right. False when the font is not there.
+    #[allow(clippy::too_many_arguments)]
+    pub fn text(
+        &self,
+        font: &str,
+        x: f32,
+        y: f32,
+        size: f32,
+        color: kh2mod::Color,
+        align: f32,
+        text: &str,
+    ) -> bool {
+        let (Some(f), Some(atlas)) = (self.fonts.get(font), self.pictures.get("gamefonts_pc"))
+        else {
+            return false;
+        };
+        let scale = size / f.pixel_height;
+        let space = f
+            .glyphs
+            .get(&(b' ' as u16))
+            .map_or(f.pixel_height * 0.3, |g| g.advance as f32);
+        let width: f32 = text
+            .chars()
+            .map(|c| {
+                f.glyphs
+                    .get(&(c as u32 as u16))
+                    .map_or(space, |g| g.advance as f32)
+            })
+            .sum::<f32>()
+            * scale;
+        let mut pen = x - width * align;
+        // The capitals' tops at y.
+        let baseline = y + f.ascent * scale;
+        let mut vertices = Vec::with_capacity(text.len() * 6);
+        for c in text.chars() {
+            let Some(g) = f.glyphs.get(&(c as u32 as u16)) else {
+                pen += space * scale;
+                continue;
+            };
+            if g.width > 0 && g.height > 0 {
+                let (gx, gy) = (pen + g.x0 as f32 * scale, baseline + g.y0 as f32 * scale);
+                let (gw, gh) = (g.width as f32 * scale, g.height as f32 * scale);
+                let [s0, t0, s1, t1] = g.uv;
+                let v = |x: f32, y: f32, u: f32, v: f32| hud::Vertex { x, y, u, v, color };
+                vertices.extend([
+                    v(gx, gy, s0, t0),
+                    v(gx + gw, gy, s1, t0),
+                    v(gx, gy + gh, s0, t1),
+                    v(gx + gw, gy, s1, t0),
+                    v(gx + gw, gy + gh, s1, t1),
+                    v(gx, gy + gh, s0, t1),
+                ]);
+            }
+            pen += g.advance as f32 * scale;
+        }
+        if !vertices.is_empty() {
+            hud::triangles(Some(atlas.texture), &vertices, false);
+        }
+        true
     }
 
     pub fn picture(&self, name: &str) -> Option<Picture> {

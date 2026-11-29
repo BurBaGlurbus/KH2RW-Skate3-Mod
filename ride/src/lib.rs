@@ -299,7 +299,11 @@ impl Mod for SkateMod {
 impl SkateMod {
     fn draw_notice(&mut self) {
         if let Some((text, left)) = &mut self.notice {
-            hud::text_with(640., 600., 22., Color::WHITE, 0.5, hud::Face::Bold, text);
+            if self.mw2.active() {
+                self.mw2.notice(640., 600., 17., Color::WHITE, text);
+            } else {
+                hud::text_with(640., 600., 22., Color::WHITE, 0.5, hud::Face::Bold, text);
+            }
             *left = left.saturating_sub(1);
             if *left == 0 {
                 self.notice = None;

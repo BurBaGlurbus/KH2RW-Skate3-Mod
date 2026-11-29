@@ -61,6 +61,8 @@ pieces MW2 mode uses, read-only, into the mod's cache (about 10 MB, a second or 
   round, the reserve count, the weapon bar's line into the compass arc with its turning
   letters, and the grenade icons; the hit marker, the waiting kill-streak's animated
   icon, the earned-streak splash, and the damage overlay with the hit direction.
+  Every line MW2 mode draws uses MW2's own fonts (hudBigFont for the count,
+  objectiveFont for messages, hudSmallFont for hints), read with their atlas.
 
 Without the folder the mode is silent with a plain HUD. Not in this version: MW2's gun,
 hands and animations (Sora's body is not drawn in first person), and the Care Package's

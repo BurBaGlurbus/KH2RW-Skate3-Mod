@@ -12,7 +12,7 @@ use bevy::math::{Mat4, Quat, Vec2, Vec3};
 use kh2mod::input::{
     self, Axis, Button, Key, axis, button_down, button_pressed, key_down, key_pressed,
 };
-use kh2mod::{Color, attack, camera, control, enemies, hud, player, world};
+use kh2mod::{Color, attack, camera, control, enemies, hud, player, sound, world};
 
 use crate::mw2_assets::{Assets, Picture};
 use crate::options;
@@ -92,6 +92,10 @@ const CONTACT_RANGE: f32 = 1500.;
 const DAMAGE_TICKS: u32 = 70;
 /// The earned-streak splash's ticks.
 const SPLASH_TICKS: u32 = 170;
+/// MW2's fonts: the ammo count's, the messages', the small hints'.
+const BIG: &str = "fonts/hudBigFont";
+const OBJECTIVE: &str = "fonts/objectiveFont";
+const SMALL: &str = "fonts/hudSmallFont";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Streak {
@@ -216,6 +220,9 @@ pub struct Mw2 {
     splash: Option<(Streak, u32)>,
     /// The Care Package on its way (ticks to landing).
     care: Option<u32>,
+    /// The last shot's tail, cut by the next shot so a burst keeps few
+    /// voices playing (the hit marker's tick must never be the one dropped).
+    tail: Option<sound::Voice>,
 }
 
 impl Default for Mw2 {
@@ -264,6 +271,7 @@ impl Default for Mw2 {
             damage_from: None,
             splash: None,
             care: None,
+            tail: None,
         }
     }
 }
@@ -295,6 +303,25 @@ impl Mw2 {
     /// Plays an MW2 sound at the mode's volume (nothing without the install).
     fn play(&mut self, name: &str, gain: f32) {
         let _ = self.assets.play(name, gain * self.volume, 0.);
+    }
+
+    /// Text in MW2's own font when the install is there, else the game's
+    /// (`font` one of `mw2_assets::FONTS`).
+    #[allow(clippy::too_many_arguments)]
+    fn write(&self, font: &str, x: f32, y: f32, size: f32, color: Color, align: f32, text: &str) {
+        if !(self.art && self.assets.text(font, x, y, size, color, align, text)) {
+            let face = if font.ends_with("SmallFont") {
+                hud::Face::Body
+            } else {
+                hud::Face::Bold
+            };
+            hud::text_with(x, y, size, color, align, face, text);
+        }
+    }
+
+    /// A line of the mod's own (the notices) in MW2's message font.
+    pub fn notice(&self, x: f32, y: f32, size: f32, color: Color, text: &str) {
+        self.write(OBJECTIVE, x, y, size, color, 0.5, text);
     }
 
     /// Plays a sound a few ticks from now.
@@ -744,7 +771,10 @@ impl Mw2 {
         self.cooldown = FIRE_TICKS;
         self.magazine -= 1;
         self.play("fire", 0.9);
-        self.play("fire_tail", 0.3);
+        if let Some(v) = self.tail.take() {
+            v.stop();
+        }
+        self.tail = self.assets.play("fire_tail", 0.3 * self.volume, 0.);
         self.shots = self.shots.wrapping_add(1);
         let kick = RECOIL * (1. - 0.5 * self.ads_blend);
         self.kick = (self.kick + kick).min(0.08);
@@ -1038,21 +1068,23 @@ impl Mw2 {
 
     /// Popups float up and fade.
     fn draw_popups(&mut self) {
-        for p in &mut self.popups {
+        let mut popups = std::mem::take(&mut self.popups);
+        for p in &mut popups {
             let a = (p.left * 4).min(255) as u8;
-            hud::text_with(
+            self.write(
+                OBJECTIVE,
                 640.,
                 p.y,
                 22.,
                 p.color.with_alpha(a),
                 0.5,
-                hud::Face::Bold,
                 &p.text,
             );
             p.left -= 1;
             p.y -= 0.3;
         }
-        self.popups.retain(|p| p.left > 0);
+        popups.retain(|p| p.left > 0);
+        self.popups = popups;
     }
 
     /// MW2's HUD with its own pictures from the install, laid out as MW2
@@ -1156,13 +1188,13 @@ impl Mw2 {
             };
             hud::rect(x0 + i as f32 * pitch, bottom - 77., bar_w, bar_h, color);
         }
-        hud::text_with(
+        self.write(
+            BIG,
             right - 189.,
-            bottom - 89.,
-            27.,
+            bottom - 80.,
+            34.,
             white,
             0.,
-            hud::Face::Bold,
             &self.reserve.to_string(),
         );
         // The lethal and tactical icons under the count (a frag and a
@@ -1205,36 +1237,36 @@ impl Mw2 {
                 [c / 8., r / 4., (c + 1.) / 8., (r + 1.) / 4.],
                 white,
             );
-            hud::text_with(
+            self.write(
+                SMALL,
                 right - 106.,
                 bottom - 190.,
                 15.,
                 Color(255, 255, 255, 200),
                 1.,
-                hud::Face::Bold,
                 &format!("{}  D-pad Right / 5", next.name()),
             );
         }
         if self.reloading > 0 {
-            hud::text_with(640., 420., 20., white, 0.5, hud::Face::Bold, "Reloading...");
+            self.write(OBJECTIVE, 640., 420., 20., white, 0.5, "Reloading...");
         } else if self.magazine == 0 && self.reserve == 0 {
-            hud::text_with(
+            self.write(
+                OBJECTIVE,
                 640.,
                 420.,
                 20.,
                 Color(255, 90, 90, 255),
                 0.5,
-                hud::Face::Bold,
                 "No ammo",
             );
         } else if self.magazine < MAGAZINE / 4 {
-            hud::text_with(
+            self.write(
+                OBJECTIVE,
                 640.,
                 420.,
                 18.,
                 Color(255, 220, 90, 255),
                 0.5,
-                hud::Face::Bold,
                 "Press X / R to reload",
             );
         }
@@ -1254,22 +1286,22 @@ impl Mw2 {
                 [0., 0., 1., 1.],
                 Color(255, 255, 255, alpha),
             );
-            hud::text_with(
+            self.write(
+                OBJECTIVE,
                 640.,
                 230.,
                 24.,
                 Color(255, 255, 255, alpha),
                 0.5,
-                hud::Face::Bold,
                 reward.name(),
             );
-            hud::text_with(
+            self.write(
+                SMALL,
                 640.,
                 258.,
                 15.,
                 Color(255, 255, 255, alpha / 4 * 3),
                 0.5,
-                hud::Face::Body,
                 "Press D-pad Right / 5 to use",
             );
         }
