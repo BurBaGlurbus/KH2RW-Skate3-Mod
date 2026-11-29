@@ -17,11 +17,13 @@
 mod board;
 mod disc;
 mod marker;
+mod mw2;
+mod options;
 mod rig;
 mod score;
 
 use bevy::math::{Mat4, Quat, Vec3};
-use kh2mod::input::{Axis, Binding, Button, Key};
+use kh2mod::input::{Axis, Button, Key};
 use kh2mod::prelude::*;
 use kh2mod::{camera, control, sound, world};
 use skate_sim::host_audio::{SkaterAudio, SkaterStream};
@@ -68,7 +70,10 @@ struct Skate {
 }
 
 struct SkateMod {
-    ride: Binding,
+    /// Skating's settings (the camp menu's Abilities list), read each tick.
+    options: options::Skating,
+    /// MW2 mode (first person, shooting Heartless, kill streaks, minimap).
+    mw2: mw2::Mw2,
     /// Test runs only: a cache file `test-ride.txt` with the tick to get on
     /// (and push from then on), for unattended checks without a keyboard.
     test_start: Option<u64>,
@@ -90,13 +95,12 @@ fn say(m: &mut SkateMod, text: &str) {
 impl Mod for SkateMod {
     fn init() -> Result<Self, String> {
         disc::install_cache_files();
-        let ride = Binding::new("Ride a skateboard", Some(Key::J), Some(Button::L3))
-            .ok_or("no binding left")?;
         let test_start = kh2mod::cache::read("test-ride.txt")
             .ok()
             .and_then(|b| String::from_utf8_lossy(&b).trim().parse().ok());
         let mut m = SkateMod {
-            ride,
+            options: options::Skating::read(),
+            mw2: mw2::Mw2::default(),
             test_start,
             state: State::Off,
             prepared: false,
@@ -131,24 +135,55 @@ impl Mod for SkateMod {
         let mut knocked_out = false;
         for e in events::all() {
             match e {
-                Event::AreaChanged { .. } => left_area = true,
+                Event::AreaChanged { .. } => {
+                    left_area = true;
+                    self.mw2.area_changed();
+                }
                 Event::HitTaken { .. } => hit = true,
-                Event::PlayerKo => knocked_out = true,
+                Event::PlayerKo => {
+                    knocked_out = true;
+                    self.mw2.died();
+                }
+                Event::EnemyDefeated { enemy } => self.mw2.enemy_defeated(enemy),
+                Event::HitDealt { damage, enemy } => self.mw2.dealt(enemy, damage),
                 _ => {}
             }
         }
-        if self.greet && field.running() {
-            self.greet = false;
-            self.notice = Some(("Skate 3 is ready: press J (or L3) to ride.".into(), 240));
+        self.options = options::Skating::read();
+        let mw2 = options::Mw2::read();
+        if self.mw2.active() {
+            if !mw2.enabled || mw2.pressed() || knocked_out {
+                self.mw2.exit();
+                say(self, "MW2 mode off.");
+            } else if field.running() {
+                self.mw2.tick(&mw2);
+            } else if !field.loading() {
+                self.mw2.hold(&mw2);
+            }
+        } else if mw2.enabled && mw2.pressed() && field.running() && matches!(self.state, State::Off) {
+            self.mw2.enter();
+            let (b, k) = (options::button_name(mw2.button), options::key_name(mw2.key));
+            say(self, &format!("MW2 mode. WASD / left stick move, arrows / right stick look, RT or mouse fire, LT aim, X / R reload, {k} (or {b}) leaves."));
         }
-        let pressed = self.ride.pressed() || self.test_start == Some(kh2mod::tick());
+        if self.mw2.active() {
+            self.draw_notice();
+            return;
+        }
+        let (button, key) = self.options.ride_names();
+        if self.greet && field.running() && self.options.enabled {
+            self.greet = false;
+            self.notice = Some((format!("Skate 3 is ready: press {key} (or {button}) to ride."), 240));
+        }
+        let riding = matches!(self.state, State::Riding);
+        let pressed = (self.options.ride_pressed() && (self.options.enabled || riding))
+            || self.test_start == Some(kh2mod::tick());
         let pushing = self.test_start.is_some_and(|t| kh2mod::tick() > t);
         match std::mem::replace(&mut self.state, State::Off) {
             State::Off => {
                 if field.running()
                     && let Some(skate) = self.skate.as_deref_mut()
                 {
-                    skate.board.warm();
+                    skate.board.warm(self.options.board.as_deref());
                 }
                 if pressed && field.running() {
                     if !self.prepared {
@@ -161,7 +196,7 @@ impl Mod for SkateMod {
                     }
                 }
             }
-            State::Starting => match start(&mut self.skate) {
+            State::Starting => match start(&mut self.skate, &self.options) {
                 Ok(()) => {
                     control::lock(true);
                     // The Keyblade is the board, and the command menu has
@@ -172,12 +207,12 @@ impl Mod for SkateMod {
                     // skater's graphs and sounds warm up): take it now, in
                     // this tick's long budget, not in the next 20 ms tick.
                     let warm = match self.skate.as_deref_mut() {
-                        Some(skate) => step(skate, pushing),
+                        Some(skate) => step(skate, &self.options, pushing),
                         None => Err("Skate 3 is not loaded".into()),
                     };
                     match warm {
                         Ok(()) => {
-                            say(self, "Skateboarding. Space pushes, WASD steers, arrows flick tricks, Tab session marker, J gets off.");
+                            say(self, &format!("Skateboarding. Space pushes, WASD steers, arrows flick tricks, Tab session marker, {key} gets off."));
                             self.state = State::Riding;
                         }
                         Err(e) => {
@@ -210,11 +245,11 @@ impl Mod for SkateMod {
                             skate.sim.tricks()
                         );
                     }
-                    if hit {
+                    if hit && self.options.bail_on_hit {
                         // An enemy's blow: the skater bails, as from a hard knock.
                         skate.sim.knock_down();
                     }
-                    match step(skate, pushing) {
+                    match step(skate, &self.options, pushing) {
                         Ok(()) => self.state = State::Riding,
                         Err(e) => {
                             stop();
@@ -226,18 +261,25 @@ impl Mod for SkateMod {
                 }
             }
         }
-        if let Some((text, left)) = &mut self.notice {
-            hud::text_with(640., 640., 22., Color::WHITE, 0.5, hud::Face::Bold, text);
-            *left = left.saturating_sub(1);
-            if *left == 0 {
-                self.notice = None;
-            }
-        }
+        self.draw_notice();
     }
 
     fn stop(&mut self) {
         if matches!(self.state, State::Riding) {
             stop();
+        }
+        self.mw2.exit();
+    }
+}
+
+impl SkateMod {
+    fn draw_notice(&mut self) {
+        if let Some((text, left)) = &mut self.notice {
+            hud::text_with(640., 600., 22., Color::WHITE, 0.5, hud::Face::Bold, text);
+            *left = left.saturating_sub(1);
+            if *left == 0 {
+                self.notice = None;
+            }
         }
     }
 }
@@ -279,7 +321,7 @@ fn load() -> Result<Skate, String> {
 
 /// Puts the skater on the room's collision at Sora's place and facing
 /// (loading Skate 3 first if the preload did not).
-fn start(skate: &mut Option<Box<Skate>>) -> Result<(), String> {
+fn start(skate: &mut Option<Box<Skate>>, options: &options::Skating) -> Result<(), String> {
     let metres = |v: Vec3| (v / UNITS).to_array();
     let triangles: Vec<[[f32; 3]; 3]> = world::triangles()
         .into_iter()
@@ -296,7 +338,7 @@ fn start(skate: &mut Option<Box<Skate>>) -> Result<(), String> {
     };
     skate.sim.relocate(&triangles, metres(Vec3::from_array(player::position())), player::yaw())?;
     skate.session.clear();
-    skate.board.start(&skate.sim);
+    skate.board.start(&skate.sim, options.board.as_deref());
     if skate.rig.is_none() {
         let bind: Vec<Mat4> = player::rest_bones().iter().map(Mat4::from_cols_array).collect();
         let rig = rig::Rig::new(bind, player::bone_parents());
@@ -334,7 +376,7 @@ fn stop() {
 
 /// One 60 Hz step of the ride (or of the session marker menu, which holds
 /// the ride still).
-fn step(skate: &mut Skate, test_push: bool) -> Result<(), String> {
+fn step(skate: &mut Skate, options: &options::Skating, test_push: bool) -> Result<(), String> {
     let [l, t, r, b] = hud::canvas();
     skate.sim.set_camera_aspect_ratio((r - l) / (b - t).max(1.));
     let ask = skate.session.input();
@@ -361,12 +403,16 @@ fn step(skate: &mut Skate, test_push: bool) -> Result<(), String> {
         skate.sim.tick(Some(pad), true)?;
         if let (Some(audio), Some(stream)) = (&mut skate.audio, &mut skate.stream) {
             audio.tick(&skate.sim);
-            play(stream);
+            play(stream, options.volume);
         }
-        skate.board.strike(&skate.sim);
+        if options.trick_hits {
+            skate.board.strike(&skate.sim);
+        }
     }
     skate.board.draw(&skate.sim);
-    if let (Some(display), Some(pictures)) = (&mut skate.display, &skate.pictures) {
+    if let (Some(display), Some(pictures), true) =
+        (&mut skate.display, &skate.pictures, options.trick_display)
+    {
         if paused {
             score::show(display, pictures);
         } else {
@@ -394,20 +440,30 @@ fn step(skate: &mut Skate, test_push: bool) -> Result<(), String> {
         camera::set_matrix(&view.to_matrix().to_cols_array(), fov);
     }
     skate.session.draw();
-    hud::text(40., 680., 18., Color(255, 255, 255, 200), "Skate 3: Space push, WASD steer, arrows flick, Tab session marker, J get off");
+    let (_, key) = options.ride_names();
+    hud::text(
+        40.,
+        680.,
+        18.,
+        Color(255, 255, 255, 200),
+        &format!("Skate 3: Space push, WASD steer, arrows flick, Tab session marker, {key} get off"),
+    );
     Ok(())
 }
 
 /// Tops the mod's stream up to [`SOUND_AHEAD`] frames of the skater's
 /// sounds (about one tick's worth at 60 ticks a second; more after a slow
 /// tick, none while enough is waiting).
-fn play(stream: &mut SkaterStream) {
+fn play(stream: &mut SkaterStream, volume: f32) {
     let frames = SOUND_AHEAD.saturating_sub(sound::stream_queued());
     if frames == 0 {
         return;
     }
     let mut samples = vec![0f32; frames * 2];
     stream.fill(&mut samples);
+    if volume < 1. {
+        samples.iter_mut().for_each(|s| *s *= volume);
+    }
     sound::stream_push(samples.as_chunks::<2>().0);
 }
 

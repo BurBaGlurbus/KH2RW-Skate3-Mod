@@ -31,6 +31,24 @@ every ride starts at once.
 | Tab | Back | session marker menu |
 | 1 / 2 | LB + D-pad Down / Up | place marker / go to marker |
 
+## MW2 mode (first part)
+
+Turn **MW2 mode** on in the camp menu (Abilities, MW2), then press its button in the field
+(R3 or T by default; M and 4 are the game's own Start keys on PC). Sora is seen from his
+own eyes and moves and aims as in Modern Warfare 2: WASD / left stick move, the mouse,
+arrows or right stick look, Left Shift / L3 sprint,
+Space / A jump, RT, RB or the left mouse button fire, LT or the right mouse button aim,
+X / R reload. Shots hit the room's Heartless; each of Sora's own kills is 100 points, a kill streak of
+3, 5 and 7 earns a UAV, a Care Package and a Predator Missile (D-pad Right or 5 uses the
+oldest). The minimap shows Sora and the Heartless (red) in the KH2 room. No MW2 map is
+loaded.
+
+Not in this version: MW2's own sounds, HUD art, guns, hands and animations. They will
+be read from the player's own installed copy of MW2 (2009). Until then the mode is
+silent, its HUD is drawn plainly, Sora's body is not drawn, and the Care Package and
+Predator Missile act at once without their models. Looking needs arrows or the right
+stick (the game gives mods no mouse movement yet).
+
 ## Install
 
 1. Build `skate3-ride.kh2mod` (below; no release file is published yet) and put it in
