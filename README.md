@@ -49,6 +49,8 @@ silent, its HUD is drawn plainly, Sora's body is not drawn, and the Care Package
 Predator Missile act at once without their models. Looking needs arrows or the right
 stick (the game gives mods no mouse movement yet).
 
+What comes next, once MW2 is installed from Steam: [docs/mw2-handoff.md](docs/mw2-handoff.md).
+
 ## Install
 
 1. Build `skate3-ride.kh2mod` (below; no release file is published yet) and put it in
