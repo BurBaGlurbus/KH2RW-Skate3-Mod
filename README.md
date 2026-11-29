@@ -1,7 +1,9 @@
 # Common Vibeslop Rust Mod — a code mod for Kingdom Hearts II Re:Written
 
-Skate 3 riding and an MW2 mode for Sora. The file is still `skate3-ride.kh2mod`, so the
-choices and cache of an earlier copy carry over.
+Skate 3 riding and an MW2 mode for Sora, packed as `CVRM.kh2mod`. The game keys a mod's
+choices, settings and cache on its file name: an earlier copy named `skate3-ride.kh2mod`
+starts fresh unless its entries in `mods.json`, `mod-cache` and `mod-settings` are renamed
+too.
 
 > **Terms.** Code mods for Kingdom Hearts II Re:Written are open source and free: this
 > mod's source is published under GPL-3.0-only, it is never sold, and it contains no
@@ -100,13 +102,13 @@ crate and the Predator's missile models (they act without them).
 
 ## Install
 
-1. Build `skate3-ride.kh2mod` (below; no release file is published yet) and put it in
+1. Build `CVRM.kh2mod` (below; no release file is published yet) and put it in
    the game's mods folder.
 2. On the title screen open **MODS**, turn **Common Vibeslop Rust Mod** on and restart
    when asked. As the game starts it asks you to locate your Skate 3 Xbox 360 disc image
    (`.iso`), then your Modern Warfare 2 (2009) folder, each with Locate or Skip.
 3. The first start after that reads the disc and prepares about 340 MB into the
-   mod's cache (`<data folder>/mod-cache/skate3-ride`; about 170 MB of it is the decoded
+   mod's cache (`<data folder>/mod-cache/CVRM.kh2mod`; about 170 MB of it is the decoded
    sounds); later starts skip this. Each start then loads the sounds from the cache once.
 
 ## What it does and does not do
@@ -165,7 +167,7 @@ also copy the mod into the game's mods folder). It finds clang in `WASM_CLANG`, 
 
 ```powershell
 $env:WASM_CLANG = "C:\path\to\clang.exe"
-.\pack.ps1                       # out\skate3-ride.kh2mod
+.\pack.ps1                       # out\CVRM.kh2mod
 .\pack.ps1 -Install <mods dir>   # and a folder mod there
 ```
 

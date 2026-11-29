@@ -1,4 +1,4 @@
-# Builds the Common Vibeslop Rust Mod code mod and packs it: out\skate3-ride.kh2mod.
+# Builds the Common Vibeslop Rust Mod code mod and packs it: out\CVRM.kh2mod.
 #   .\pack.ps1                      build and pack
 #   .\pack.ps1 -Install <mods dir>  also copy it there as a folder mod
 # Needs Rust (rust-toolchain.toml installs 1.99.0 + wasm32-unknown-unknown)
@@ -20,7 +20,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "cargo build failed" }
     $ErrorActionPreference = 'Stop'
 } finally { Pop-Location }
-$out = Join-Path $here 'out\skate3-ride'
+$out = Join-Path $here 'out\CVRM'
 if (Test-Path $out) { Remove-Item -Recurse -Force $out }
 New-Item -ItemType Directory -Force $out | Out-Null
 Copy-Item (Join-Path $here 'ride\mod.json') $out
@@ -28,7 +28,7 @@ Copy-Item (Join-Path $target 'wasm32-unknown-unknown\release\skate3_ride.wasm') 
 Copy-Item (Join-Path $here 'LICENSE') (Join-Path $out 'LICENSE.txt')
 Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
-$package = Join-Path $here 'out\skate3-ride.kh2mod'
+$package = Join-Path $here 'out\CVRM.kh2mod'
 if (Test-Path $package) { Remove-Item -Force $package }
 $zip = [System.IO.Compression.ZipFile]::Open($package, 'Create')
 try {
@@ -38,7 +38,7 @@ try {
 } finally { $zip.Dispose() }
 Write-Host "Packed $package"
 if ($Install) {
-    $dest = Join-Path $Install 'skate3-ride'
+    $dest = Join-Path $Install 'CVRM'
     if (Test-Path $dest) { Remove-Item -Recurse -Force $dest }
     Copy-Item -Recurse $out $dest
     Write-Host "Installed as a folder mod: $dest"
