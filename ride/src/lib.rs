@@ -216,7 +216,7 @@ impl Mod for SkateMod {
                 }
                 if pressed && field.running() {
                     if !self.prepared {
-                        say(self, "Choose your Skate 3 disc image on the Mods screen (Right), then restart.");
+                        say(self, "Choose your Skate 3 disc image: hold Shift as the game starts, then Settings.");
                     } else if kh2mod::tick_budget(START_MS) {
                         self.state = State::Starting;
                         if self.skate.is_none() {

@@ -2,7 +2,7 @@
   "name": "Skate 3 Riding",
   "author": "KH2 Re:Written",
   "version": "0.1",
-  "description": "Press J (or L3; change it in the camp menu's Abilities, Skating) in the field to ride Skate 3's skateboard as Sora, with Skate 3's physics, animations, camera, skater sounds and trick display, read from your own Skate 3 disc image.\nSora rides his Keyblade as the board, and tricks hit enemies.\nSpace pushes, WASD steers, arrows flick tricks, Tab opens the session marker, the ride key again gets off.\nMW2 mode (camp menu, Abilities, MW2): first person with an M4A1 against the Heartless, kill streaks and a minimap; its sounds and HUD art come from your own Modern Warfare 2 (2009) install folder when you choose it on the Mods screen.",
+  "description": "Press J (or L3; change it in the camp menu's Abilities, Skating) in the field to ride Skate 3's skateboard as Sora, with Skate 3's physics, animations, camera, skater sounds and trick display, read from your own Skate 3 disc image.\nSora rides his Keyblade as the board, and tricks hit enemies.\nSpace pushes, WASD steers, arrows flick tricks, Tab opens the session marker, the ride key again gets off.\nMW2 mode (camp menu, Abilities, MW2): first person with an M4A1 against the Heartless, kill streaks and a minimap; its sounds and HUD art come from your own Modern Warfare 2 (2009) install folder when you choose it as the game starts.",
   "code": "mod.wasm",
   "api": "1.2",
   "license": "GPL-3.0-only",

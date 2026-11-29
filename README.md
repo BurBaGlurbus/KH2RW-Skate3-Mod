@@ -3,7 +3,7 @@
 > **Terms.** Code mods for Kingdom Hearts II Re:Written are open source and free: this
 > mod's source is published under GPL-3.0-only, it is never sold, and it contains no
 > files from any game. Skate 3 is read from **your own legally obtained disc image**,
-> which you choose on the Mods screen; the data prepared from it stays in the mod's cache
+> which the game asks you to locate as it starts; the data prepared from it stays in the mod's cache
 > on your computer. Full terms: `KH2FinalRewrite/docs/modding/MOD-TERMS.md`.
 
 **No Skate 3 data is in this repository**, and none is ever shipped with the mod: you
@@ -43,9 +43,11 @@ X / R reload. Shots hit the room's Heartless; each of Sora's own kills is 100 po
 oldest). The minimap shows Sora and the Heartless (red) in the KH2 room. No MW2 map is
 loaded.
 
-MW2's own sounds and HUD art come from **your own installed Modern Warfare 2 (2009)**:
-on the Mods screen, select Skate 3 Riding and choose its **Modern Warfare 2 (2009) install
-folder** (the folder with `main` and `zone`; optional). The next start reads only the
+MW2's own sounds and HUD art come from **your own installed Modern Warfare 2 (2009)**.
+When the mod is turned on, the game asks to restart; as it starts again it asks you to
+locate your Skate 3 disc image, then your **Modern Warfare 2 (2009) install folder** (the
+folder with `main` and `zone`), each with Locate or Skip. Either can be changed later in
+the launcher's Settings (hold Shift as the game starts). The mod then reads only the
 pieces MW2 mode uses, read-only, into the mod's cache (about 10 MB, a second or two):
 
 - sounds: the M4A1's shot, dry fire and reload, the hit marker, footsteps, jump and
