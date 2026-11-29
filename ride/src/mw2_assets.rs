@@ -13,15 +13,16 @@
 //! (`main\iw_NN.iwd`, `main\localized_<language>_iwNN.iwd`); the HUD
 //! pictures are `images\*.iwi` in the iwds.
 
+use crate::mw2_view::{self, View};
 use iw4_assets::font::{Font, Glyph};
 use iw4_assets::menu::{self, Window};
-use iw4_assets::{Image, Wave, fastfile, font, iwd::Iwd, iwi, wav, xmodel};
-use kh2mod::{cache, hud, log, mesh, needs, sound};
+use iw4_assets::{Image, Wave, fastfile, font, iwd::Iwd, iwi, wav};
+use kh2mod::{cache, hud, log, needs, sound};
 use std::collections::HashMap;
 
 const NEED: &str = "mw2";
 /// Bump when the list or the cache layout changes: the cache is made again.
-const LIST_VERSION: u32 = 6;
+const LIST_VERSION: u32 = 7;
 const READY: &str = "mw2/ready.txt";
 const LANGUAGES: [&str; 8] = [
     "english", "french", "german", "italian", "spanish", "russian", "polish", "japanese",
@@ -38,19 +39,6 @@ const MENU_MARK: &[u8] = b"scorebar_hd\0";
 const MENU_BEFORE: usize = 0x9000;
 const MENU_AFTER: usize = 0x1_6000;
 const LAYOUT: &str = "mw2/layout.txt";
-/// The rifle in Sora's hands: MW2's M4A1 view model and its surfaces (in
-/// the menus' zone), how much of the zone around the surfaces' name holds
-/// both, its colour picture, and the bones of the bare rifle (the model
-/// carries every attachment too, each on a bone of its own).
-const GUN_MODEL: &str = "viewmodel_m4";
-const GUN_SURFACES: &str = "viewmodel_m410";
-const GUN_BEFORE: usize = 0x2000;
-const GUN_AFTER: usize = 0x7_8000;
-const GUN_PICTURE: &str = "weapon_m4_short_col";
-const GUN_BONES: [&str; 4] = ["j_gun", "j_reload", "tag_clip", "tag_sight_on"];
-const GUN: &str = "mw2/model/m4.bin";
-/// Field units an inch (MW2's models are in inches).
-const INCH: f32 = 2.54;
 /// MW2's owner-draw numbers for the items its code draws: the grenade
 /// icons, the magazine's bullets, the reserve count, the turning compass
 /// and the d-pad's kill-streak slot.
@@ -292,8 +280,12 @@ const PICTURES: &[Piece] = &[
     picture("hud_m4carbine"),
     // The fonts' atlas.
     picture("gamefonts_pc"),
-    // The rifle's colour picture (worn by its mesh, not a HUD picture).
-    picture(GUN_PICTURE),
+    // The view model's colour pictures (worn by its meshes, not the HUD):
+    // `mw2_view::PICTURES`.
+    picture("weapon_m4_short_col"),
+    picture("us_army_glove_col"),
+    picture("us_army_sleeve_gps_col"),
+    picture("us_army_alpha_col"),
     // The minimap's sweep and pings.
     picture("compass_radarline"),
     picture("compassping_player"),
@@ -389,12 +381,17 @@ pub fn prepare() -> Result<bool, String> {
         )),
         Err(e) => log::warn(&format!("MW2: {menu_zone}: {e}")),
     }
-    // The rifle.
-    match gun_bytes(&menu_zone) {
-        Ok(b) => cache::write(GUN, &b)
+    // The hands, the rifle and its animations.
+    match needs::File::open(&need_path(&menu_zone))
+        .map_err(|e| e.to_string())
+        .and_then(|f| fastfile::open(f).map_err(|e| e.to_string()))
+        .and_then(|r| fastfile::head(r, mw2_view::ZONE_HEAD).map_err(|e| e.to_string()))
+        .and_then(|zone| mw2_view::rig_bytes(&zone))
+    {
+        Ok(b) => cache::write(mw2_view::RIG, &b)
             .map_err(|e| format!("The mod's cache could not be written ({e})."))?,
         Err(e) => log::warn(&format!(
-            "MW2: the rifle's model was not read ({e}); none is shown."
+            "MW2: the view model was not read ({e}); none is shown."
         )),
     }
     // The fonts' glyph tables.
@@ -513,125 +510,6 @@ fn write_picture(name: &str, img: &Image) -> Result<(), String> {
 #[derive(Clone, Copy)]
 pub struct Picture {
     pub texture: hud::Texture,
-}
-
-/// The bare rifle from the zone, as the mod keeps it: the vertex and index
-/// counts (u32 each), then a vertex's place, normal and texture place
-/// (eight f32) in the view's own space (x right, y up, z forward, field
-/// units) and its bone (u32), then the indices (u32 each).
-fn gun_bytes(zone: &str) -> Result<Vec<u8>, String> {
-    let open = || {
-        needs::File::open(&need_path(zone))
-            .map_err(|e| e.to_string())
-            .and_then(|f| fastfile::open(f).map_err(|e| e.to_string()))
-    };
-    let head = fastfile::head(open()?, 1 << 18).map_err(|e| e.to_string())?;
-    let strings = xmodel::script_strings(&head);
-    let mut mark = GUN_SURFACES.as_bytes().to_vec();
-    mark.push(0);
-    let region = fastfile::region(open()?, &mark, GUN_BEFORE, GUN_AFTER)
-        .map_err(|e| e.to_string())?
-        .ok_or("the zone has no M4A1 view model")?;
-    let bones = xmodel::bones(&region, GUN_MODEL, &strings).map_err(|e| e.to_string())?;
-    let surfaces = xmodel::surfaces(&region, GUN_SURFACES).map_err(|e| e.to_string())?;
-    let bare = |bone: &u16| {
-        bones
-            .get(*bone as usize)
-            .is_some_and(|b| GUN_BONES.contains(&b.name.as_str()))
-    };
-    let (mut vertices, mut indices) = (Vec::new(), Vec::new());
-    let mut count = 0u32;
-    for s in &surfaces {
-        let Some(idx) = &s.indices else { continue };
-        if s.bones.is_empty() || !s.bones.iter().all(bare) {
-            continue;
-        }
-        for v in &s.vertices {
-            // MW2: x forward, y left, z up, in inches.
-            let turn = |a: [f32; 3]| [-a[1], a[2], a[0]];
-            let (p, n) = (turn(v.position), turn(v.normal));
-            for f in [
-                p[0] * INCH,
-                p[1] * INCH,
-                p[2] * INCH,
-                n[0],
-                n[1],
-                n[2],
-                v.uv[0],
-                v.uv[1],
-            ] {
-                vertices.extend(f.to_le_bytes());
-            }
-            vertices.extend((v.bone.unwrap_or(0) as u32).to_le_bytes());
-        }
-        indices.extend(idx.iter().flat_map(|&i| (count + i as u32).to_le_bytes()));
-        count += s.vertices.len() as u32;
-    }
-    if count == 0 {
-        return Err("the M4A1 view model has no surfaces of its own".into());
-    }
-    let mut out = Vec::with_capacity(8 + vertices.len() + indices.len());
-    out.extend(count.to_le_bytes());
-    out.extend((indices.len() as u32 / 4).to_le_bytes());
-    out.extend(vertices);
-    out.extend(indices);
-    Ok(out)
-}
-
-/// The rifle's mesh from the cache and its picture: lit once by a light
-/// over the left shoulder (the game lights no mod mesh), and handed to the
-/// game.
-fn gun_mesh(picture: (u32, u32, &[u8])) -> Option<mesh::Mesh> {
-    let b = cache::read(GUN).ok()?;
-    let word = |k: usize| {
-        b.get(k..k + 4)
-            .map(|w| u32::from_le_bytes([w[0], w[1], w[2], w[3]]))
-    };
-    let (vn, inn) = (word(0)? as usize, word(4)? as usize);
-    let body = b.get(8..8 + vn * 36 + inn * 4)?;
-    let light = {
-        let l = [-0.35f32, 0.8, -0.45];
-        let n = (l[0] * l[0] + l[1] * l[1] + l[2] * l[2]).sqrt();
-        [l[0] / n, l[1] / n, l[2] / n]
-    };
-    let vertices: Vec<mesh::Vertex> = body[..vn * 36]
-        .as_chunks::<36>()
-        .0
-        .iter()
-        .map(|v| {
-            let f = |k: usize| f32::from_le_bytes([v[k], v[k + 1], v[k + 2], v[k + 3]]);
-            let normal = [f(12), f(16), f(20)];
-            let facing = normal[0] * light[0] + normal[1] * light[1] + normal[2] * light[2];
-            let shade = ((0.5 + 0.5 * facing.max(-0.4)) * 255.).clamp(0., 255.) as u8;
-            mesh::Vertex {
-                position: [f(0), f(4), f(8)],
-                normal,
-                uv: [f(24), f(28)],
-                color: kh2mod::Color(shade, shade, shade, 255),
-            }
-        })
-        .collect();
-    let indices: Vec<u32> = body[vn * 36..]
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .map(|i| u32::from_le_bytes(*i))
-        .collect();
-    // The colour picture's alpha is not its coverage: the rifle is solid.
-    let (w, h, rgba) = picture;
-    let mut solid = rgba.to_vec();
-    for px in solid.as_chunks_mut::<4>().0 {
-        px[3] = 255;
-    }
-    match mesh::Mesh::new(&vertices, &indices, Some((w, h, &solid))) {
-        Ok(m) => Some(m),
-        Err(e) => {
-            log::warn(&format!(
-                "MW2: the game did not take the rifle's mesh ({e})."
-            ));
-            None
-        }
-    }
 }
 
 /// One HUD item's place as MW2's menus give it: a rectangle in MW2's
@@ -807,8 +685,8 @@ pub struct Assets {
     pictures: HashMap<&'static str, Picture>,
     fonts: HashMap<&'static str, HudFont>,
     layout: HashMap<String, Slot>,
-    /// The rifle in the view's own space (x right, y up, z forward).
-    gun: Option<mesh::Mesh>,
+    /// MW2's hands and rifle with their animations.
+    view: Option<View>,
     /// How much of the compass letters shows at each angle of the upper
     /// half-circle (-90 to 90 degrees from straight up), from MW2's mask.
     compass_mask: Vec<f32>,
@@ -847,6 +725,7 @@ impl Assets {
                 self.sounds.entry(p.name).or_default().push(s);
             }
         }
+        let mut worn: HashMap<&'static str, (u32, u32, Vec<u8>)> = HashMap::new();
         for p in PICTURES {
             let Ok(b) = cache::read(&picture_cache(p.name)) else {
                 continue;
@@ -874,8 +753,8 @@ impl Assets {
                     .collect();
                 continue;
             }
-            if p.name == GUN_PICTURE {
-                self.gun = gun_mesh((w, h, &b[8..]));
+            if mw2_view::PICTURES.contains(&p.name) {
+                worn.insert(p.name, (w, h, b[8..].to_vec()));
                 continue;
             }
             if p.name == "720_xpbar_solid" {
@@ -916,6 +795,7 @@ impl Assets {
                 },
             );
         }
+        self.view = View::load(&worn);
         self.layout = read_layout();
         if !self.sounds.is_empty() || !self.pictures.is_empty() {
             log::info(&format!(
@@ -927,9 +807,10 @@ impl Assets {
         }
     }
 
-    /// MW2's rifle, when the install had it and the game took it.
-    pub fn gun(&self) -> Option<mesh::Mesh> {
-        self.gun
+    /// MW2's hands and rifle, when the install had them and the game took
+    /// their meshes.
+    pub fn view(&mut self) -> Option<&mut View> {
+        self.view.as_mut()
     }
 
     /// Where a HUD item goes, from MW2's menus (None: not in them).

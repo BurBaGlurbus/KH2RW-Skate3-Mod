@@ -8,12 +8,19 @@
 //! model's bone names are indices into them.
 //!
 //! A model is a 408-byte record (the bone count at +8, root bone count at
-//! +9), its name, then the bone names (u16 each) and each non-root bone's
-//! distance back to its parent (a byte each).
+//! +9, surface count at +10), its name, then the bone names (u16 each),
+//! each non-root bone's distance back to its parent (a byte each), its
+//! rotation from its parent (four i16, x y z w over 32767) and its place
+//! from its parent (three f32), a class byte a bone, each bone's rest
+//! transform in the model (a quaternion and a place as seven f32, and a
+//! weight), and a pointer a surface to its material (-1: the material
+//! follows, with its pictures' names).
 //!
 //! A surfaces asset is its record (the surface count 32 bytes before the
 //! name), its name, an 88-byte record a surface, then each surface's data
-//! in order: blend weights if any, the vertices (32 bytes each), the rigid
+//! in order: blend weights if any (u16s: a vertex of one bone has its bone,
+//! one of two its bones and the second's weight over 65536, and so on to
+//! four), the vertices (32 bytes each, the blended ones first), the rigid
 //! vertex lists (16 bytes each, with their collision trees) and, when not
 //! shared with an earlier asset, the triangles' indices (u16 each).
 //!
@@ -78,12 +85,26 @@ pub fn script_strings(head: &[u8]) -> Vec<Option<String>> {
 pub struct Bone {
     pub name: String,
     pub parent: Option<usize>,
+    /// Its rotation (x, y, z, w) and place from its parent at rest.
+    pub rotation: [f32; 4],
+    pub translation: [f32; 3],
+    /// Its rest rotation and place in the model.
+    pub rest_rotation: [f32; 4],
+    pub rest_translation: [f32; 3],
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Model {
+    pub bones: Vec<Bone>,
+    /// A surface's colour picture, when its material is written with the
+    /// model (None: a material loaded earlier in the zone).
+    pub pictures: Vec<Option<String>>,
 }
 
 const MODEL: usize = 408;
 
-/// The bones of the model of this name, from zone bytes that hold it.
-pub fn bones(zone: &[u8], model: &str, strings: &[Option<String>]) -> Result<Vec<Bone>, Error> {
+/// The model of this name, from zone bytes that hold it.
+pub fn model(zone: &[u8], model: &str, strings: &[Option<String>]) -> Result<Model, Error> {
     let mut key = model.as_bytes().to_vec();
     key.push(0);
     let mut from = 0;
@@ -99,9 +120,15 @@ pub fn bones(zone: &[u8], model: &str, strings: &[Option<String>]) -> Result<Vec
         if count == 0 || roots == 0 || roots > count {
             continue;
         }
+        let surfaces = zone[at - MODEL + 10] as usize;
+        let child = count - roots;
         let names = at + key.len();
         let parents = names + count * 2;
-        if parents + count - roots > zone.len() {
+        let quats = parents + child;
+        let places = quats + child * 8;
+        let rests = places + child * 12 + count;
+        let materials = rests + count * 32;
+        if materials + surfaces * 8 > zone.len() {
             continue;
         }
         let mut out = Vec::with_capacity(count);
@@ -114,21 +141,91 @@ pub fn bones(zone: &[u8], model: &str, strings: &[Option<String>]) -> Result<Vec
             let parent = (i >= roots)
                 .then(|| i.checked_sub(zone[parents + i - roots] as usize))
                 .flatten();
-            out.push(Bone { name, parent });
+            let (rotation, translation) = match i.checked_sub(roots) {
+                Some(k) => {
+                    let q = quats + k * 8;
+                    let t = places + k * 12;
+                    (
+                        std::array::from_fn(|c| u16_at(zone, q + c * 2) as i16 as f32 / 32767.),
+                        std::array::from_fn(|c| f32_at(zone, t + c * 4)),
+                    )
+                }
+                None => ([0., 0., 0., 1.], [0.; 3]),
+            };
+            let r = rests + i * 32;
+            out.push(Bone {
+                name,
+                parent,
+                rotation,
+                translation,
+                rest_rotation: std::array::from_fn(|c| f32_at(zone, r + c * 4)),
+                rest_translation: std::array::from_fn(|c| f32_at(zone, r + 16 + c * 4)),
+            });
         }
-        return Ok(out);
+        // The materials written with the model follow in surface order,
+        // each named `mc/...` with its pictures' names after it: the colour
+        // picture is the one ending `_col`.
+        let inline: Vec<bool> = (0..surfaces)
+            .map(|k| i64_at(zone, materials + k * 8) == -1)
+            .collect();
+        let mut pictures = vec![None; surfaces];
+        let scan = materials + surfaces * 8;
+        let texts = printable(&zone[scan..(scan + 0x4000).min(zone.len())]);
+        let mut starts: Vec<usize> = texts
+            .iter()
+            .enumerate()
+            .filter(|(_, (_, t))| t.starts_with("mc/"))
+            .map(|(k, _)| k)
+            .collect();
+        starts.push(texts.len());
+        let mut next = 0;
+        for (k, written) in inline.iter().enumerate() {
+            if !written || next + 1 >= starts.len() {
+                continue;
+            }
+            pictures[k] = texts[starts[next]..starts[next + 1]]
+                .iter()
+                .map(|(_, t)| t)
+                .find(|t| t.ends_with("_col"))
+                .cloned();
+            next += 1;
+        }
+        return Ok(Model {
+            bones: out,
+            pictures,
+        });
     }
     format(format!("no model {model} in the zone"))
 }
 
+/// Runs of five or more printable characters, with where each starts.
+fn printable(b: &[u8]) -> Vec<(usize, String)> {
+    let mut out = Vec::new();
+    let mut start = None;
+    for (i, &c) in b.iter().chain(std::iter::once(&0)).enumerate() {
+        match (start, (0x20..0x7f).contains(&c)) {
+            (None, true) => start = Some(i),
+            (Some(s), false) => {
+                if i - s >= 5 {
+                    out.push((s, String::from_utf8_lossy(&b[s..i]).into_owned()));
+                }
+                start = None;
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Vertex {
-    /// Inches: x forward, y left, z up.
+    /// Inches: x forward, y left, z up, in the model at rest.
     pub position: [f32; 3],
     pub normal: [f32; 3],
     pub uv: [f32; 2],
-    /// The bone that carries it (a rigid vertex), None for a blended one.
-    pub bone: Option<u16>,
+    /// The bones that carry it and how much each does (unused ones 0).
+    pub bones: [u16; 4],
+    pub weights: [f32; 4],
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -137,6 +234,9 @@ pub struct Surface {
     /// Three a triangle; None when the surface shares its triangles with
     /// an asset loaded earlier (they are not in this one's data).
     pub indices: Option<Vec<u16>>,
+    /// Where shared triangles are: their place among all the zone's
+    /// triangle data (see [`surfaces_with_shared`]).
+    pub shared: Option<u64>,
     /// The bones its vertices hang on.
     pub bones: Vec<u16>,
 }
@@ -174,14 +274,101 @@ pub fn surfaces(zone: &[u8], name: &str) -> Result<Vec<Surface>, Error> {
         if count == 0 || count > 256 {
             continue;
         }
-        if let Some(s) = read_surfaces(zone, at + key.len(), count) {
+        if let Some((s, _)) = read_surfaces(zone, at + key.len(), count) {
             return Ok(s);
         }
     }
     format(format!("no surfaces {name} in the zone"))
 }
 
-fn read_surfaces(zone: &[u8], table: usize, count: usize) -> Option<Vec<Surface>> {
+/// As [`surfaces`], with the triangles a surface shares with an earlier
+/// asset filled in. The zone keeps all its surfaces' triangle data in one
+/// run, each surface's own triangles starting on a 16-byte step, and a
+/// shared surface names its triangles by their place in that run: so every
+/// surfaces asset from the zone's start to this one is walked, in order.
+/// `zone` must hold the zone from its first byte.
+pub fn surfaces_with_shared(zone: &[u8], name: &str) -> Result<Vec<Surface>, Error> {
+    let mut key = name.as_bytes().to_vec();
+    key.push(0);
+    // Each own triangle list: its place in the run, where its bytes are.
+    let mut run: Vec<(u64, usize, usize)> = Vec::new();
+    let mut place = 0u64;
+    let mut at = 0usize;
+    while at + SURFS_HEAD + 8 < zone.len() {
+        // A surfaces record: two "follows" pointers, the count, then (48
+        // bytes from its start) a name of lower-case letters, digits, _.
+        if zone[at..at + 16] != [0xff; 16] {
+            at += 1;
+            continue;
+        }
+        let count = u16_at(zone, at + 16) as usize;
+        let name_at = at + SURFS_HEAD;
+        let len = zone[name_at..(name_at + 96).min(zone.len())]
+            .iter()
+            .position(|&c| c == 0)
+            .unwrap_or(0);
+        let named = len >= 4
+            && zone[name_at..name_at + len]
+                .iter()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'_');
+        if !(1..=128).contains(&count) || !named || zone[at + 18..at + 20] != [0, 0] {
+            at += 1;
+            continue;
+        }
+        let table = name_at + len + 1;
+        let Some((mut found, end)) = read_surfaces(zone, table, count) else {
+            at += 1;
+            continue;
+        };
+        // Its own triangle lists take their places in the run.
+        for (k, s) in found.iter().enumerate() {
+            if let (Some(idx), Some(from)) = (&s.indices, own_indices_at(zone, table, count, k)) {
+                place = place.div_ceil(16) * 16;
+                run.push((place, from, idx.len()));
+                place += idx.len() as u64 * 2;
+            }
+        }
+        if zone[name_at..name_at + len + 1] == key[..] {
+            for s in &mut found {
+                if let (None, Some(want)) = (&s.indices, s.shared)
+                    && let Some(&(_, from, n)) = run.iter().find(|(p, _, _)| *p == want)
+                {
+                    let idx: Vec<u16> = zone[from..from + n * 2]
+                        .as_chunks::<2>()
+                        .0
+                        .iter()
+                        .map(|b| u16::from_le_bytes(*b))
+                        .collect();
+                    if idx.iter().all(|&i| (i as usize) < s.vertices.len()) {
+                        s.indices = Some(idx);
+                    }
+                }
+            }
+            return Ok(found);
+        }
+        at = end;
+    }
+    format(format!("no surfaces {name} in the zone"))
+}
+
+/// Where surface `k`'s own triangle data is in the zone (walking the
+/// asset's data as `read_surfaces` does).
+fn own_indices_at(zone: &[u8], table: usize, count: usize, k: usize) -> Option<usize> {
+    read_surfaces_to(zone, table, count, Some(k)).map(|(_, at)| at)
+}
+
+fn read_surfaces(zone: &[u8], table: usize, count: usize) -> Option<(Vec<Surface>, usize)> {
+    read_surfaces_to(zone, table, count, None)
+}
+
+/// Reads the surfaces; with `stop`, ends where that surface's own triangle
+/// data starts and gives that place.
+fn read_surfaces_to(
+    zone: &[u8],
+    table: usize,
+    count: usize,
+    stop: Option<usize>,
+) -> Option<(Vec<Surface>, usize)> {
     let mut at = table + count * SURFACE;
     let mut out = Vec::with_capacity(count);
     for i in 0..count {
@@ -193,7 +380,27 @@ fn read_surfaces(zone: &[u8], table: usize, count: usize) -> Option<Vec<Surface>
         let (indices_ptr, blend_ptr, vertices_ptr, lists_ptr) =
             (i64_at(s, 16), i64_at(s, 32), i64_at(s, 40), i64_at(s, 56));
         let list_count = u32_at(s, 48) as usize;
+        // A vertex of k + 1 bones is 1 + 2k u16s.
+        let mut blended: Vec<([u16; 4], [f32; 4])> = Vec::new();
         if blend_ptr == -1 {
+            let data = zone.get(at..at + blend * 2)?;
+            let mut w = data
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|b| u16::from_le_bytes(*b));
+            for k in 0..4usize {
+                for _ in 0..u16_at(s, 24 + k * 2) {
+                    let mut bones = [w.next()? / 64, 0, 0, 0];
+                    let mut weights = [1f32, 0., 0., 0.];
+                    for extra in 1..=k {
+                        bones[extra] = w.next()? / 64;
+                        weights[extra] = w.next()? as f32 / 65536.;
+                        weights[0] -= weights[extra];
+                    }
+                    blended.push((bones, weights));
+                }
+            }
             at += blend * 2;
         }
         let mut vertices = Vec::with_capacity(vertex_count);
@@ -216,20 +423,31 @@ fn read_surfaces(zone: &[u8], table: usize, count: usize) -> Option<Vec<Surface>
                     position,
                     normal,
                     uv: [half((packed >> 16) as u16), half(packed as u16)],
-                    bone: None,
+                    bones: [0; 4],
+                    weights: [0.; 4],
                 });
             }
             at += vertex_count * VERTEX;
         }
         let mut bones = Vec::new();
+        for (v, (b, w)) in vertices.iter_mut().zip(&blended) {
+            v.bones = *b;
+            v.weights = *w;
+            for (bone, weight) in b.iter().zip(w) {
+                if *weight > 0. && !bones.contains(bone) {
+                    bones.push(*bone);
+                }
+            }
+        }
         if lists_ptr == -1 {
             let lists = zone.get(at..at + list_count * 16)?.to_vec();
             at += list_count * 16;
-            let mut next = 0usize;
+            let mut next = blended.len();
             for l in lists.as_chunks::<16>().0 {
                 let (bone, n) = (u16_at(l, 0) / 64, u16_at(l, 2) as usize);
                 for v in vertices.iter_mut().skip(next).take(n) {
-                    v.bone = Some(bone);
+                    v.bones = [bone, 0, 0, 0];
+                    v.weights = [1., 0., 0., 0.];
                 }
                 next += n;
                 if !bones.contains(&bone) {
@@ -251,6 +469,9 @@ fn read_surfaces(zone: &[u8], table: usize, count: usize) -> Option<Vec<Surface>
                 }
             }
         }
+        if stop == Some(i) {
+            return Some((out, at));
+        }
         let indices = if indices_ptr == -1 {
             let data = zone.get(at..at + triangle_count * 6)?;
             at += triangle_count * 6;
@@ -267,13 +488,16 @@ fn read_surfaces(zone: &[u8], table: usize, count: usize) -> Option<Vec<Surface>
         } else {
             None
         };
+        // A shared pointer is its block (7) and its place plus one.
+        let shared = (indices_ptr > 0).then(|| (indices_ptr as u64 & 0x0fff_ffff) - 1);
         out.push(Surface {
             vertices,
             indices,
+            shared,
             bones,
         });
     }
-    Some(out)
+    Some((out, at))
 }
 
 #[cfg(test)]
@@ -307,6 +531,7 @@ mod tests {
         record[..8].copy_from_slice(&(-1i64).to_le_bytes());
         record[8] = 3;
         record[9] = 1;
+        record[10] = 1;
         z.extend(record);
         z.extend(b"gun\0");
         for n in [1u16, 2, 3] {
@@ -314,8 +539,37 @@ mod tests {
         }
         // a's parent is 1 back (root), b's 1 back (a).
         z.extend([1u8, 1]);
-        z.extend([0u8; 64]);
-        let b = bones(&z, "gun", &strings).unwrap();
+        // Rotations and places from the parent, class bytes, rest transforms
+        // (the root's and a's plain, b's moved), one material loaded earlier.
+        for q in [[0i16, 0, 0, 32767], [0, 0, 32767, 0]] {
+            for c in q {
+                z.extend(c.to_le_bytes());
+            }
+        }
+        for t in [[1f32, 2., 3.], [4., 5., 6.]] {
+            for c in t {
+                z.extend(c.to_le_bytes());
+            }
+        }
+        z.extend([0u8; 3]);
+        for rest in [
+            [0f32, 0., 0., 1., 0., 0., 0., 2.],
+            [0., 0., 0., 1., 1., 2., 3., 2.],
+            [0., 0., 1., 0., 5., 7., 9., 2.],
+        ] {
+            for c in rest {
+                z.extend(c.to_le_bytes());
+            }
+        }
+        z.extend((-1i64).to_le_bytes());
+        z.extend([0xffu8; 24]);
+        z.extend(b"mc/mtl_gun\0\0\0gun_nml\0gun_col\0");
+        let m = model(&z, "gun", &strings).unwrap();
+        let b = &m.bones;
+        assert_eq!(m.pictures, [Some("gun_col".to_owned())]);
+        assert_eq!(b[2].rotation, [0., 0., 1., 0.]);
+        assert_eq!(b[1].translation, [1., 2., 3.]);
+        assert_eq!(b[2].rest_translation, [5., 7., 9.]);
         assert_eq!(b.len(), 3);
         assert_eq!((b[0].name.as_str(), b[0].parent), ("root", None));
         assert_eq!((b[1].name.as_str(), b[1].parent), ("a", Some(0)));
@@ -377,10 +631,16 @@ mod tests {
         assert_eq!(s[0].vertices[0].position, [1., 2., 3.]);
         assert_eq!(s[0].vertices[0].uv, [1., 0.5]);
         assert!((s[0].vertices[0].normal[2] - 1.).abs() < 0.01);
-        assert_eq!(s[0].vertices[2].bone, Some(5));
+        assert_eq!(s[0].vertices[2].bones[0], 5);
+        assert_eq!(s[0].vertices[2].weights, [1., 0., 0., 0.]);
         assert_eq!(s[0].indices.as_deref(), Some(&[0u16, 1, 2][..]));
         assert_eq!(s[0].bones, [5]);
         assert_eq!(s[1].indices, None);
-        assert_eq!(s[1].vertices[1].bone, Some(2));
+        assert_eq!(s[1].shared, Some(0));
+        // The second surface's triangles are the first's (place 0 of the
+        // zone's triangle data): found when the zone is walked.
+        let s = surfaces_with_shared(&z, "gun10").unwrap();
+        assert_eq!(s[1].indices.as_deref(), Some(&[0u16, 1, 2][..]));
+        assert_eq!(s[1].vertices[1].bones[0], 2);
     }
 }

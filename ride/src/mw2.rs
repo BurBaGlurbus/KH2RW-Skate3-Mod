@@ -15,6 +15,7 @@ use kh2mod::input::{
 use kh2mod::{Color, attack, camera, control, enemies, hud, player, sound, world};
 
 use crate::mw2_assets::{Assets, Picture, UNIT};
+use crate::mw2_view;
 use crate::options;
 
 /// Eye height above Sora's feet (field units; he is about 171 tall).
@@ -94,11 +95,6 @@ const CONTACT_RANGE: f32 = 1500.;
 const DAMAGE_TICKS: u32 = 70;
 /// The earned-streak splash's ticks.
 const SPLASH_TICKS: u32 = 170;
-/// The rifle's origin from the eye in inches (right, up, forward): at the
-/// hip, and aiming (its rear sight, 4.95 inches over its origin, on the
-/// screen's centre).
-const GUN_HIP: [f32; 3] = [3.4, -5.6, 8.];
-const GUN_AIM: [f32; 3] = [0., -4.95, 5.];
 /// MW2's fonts: the ammo count's, the messages', the small hints'.
 const BIG: &str = "fonts/hudBigFont";
 const OBJECTIVE: &str = "fonts/objectiveFont";
@@ -239,6 +235,12 @@ pub struct Mw2 {
     /// and have been handed, to the game.
     warming: bool,
     warmed: bool,
+    /// What the view model is told this tick: a shot, a reload begun.
+    view_input: mw2_view::Input,
+    /// The running reload: its length in ticks and its sounds (ticks from
+    /// its start, sound).
+    reload_total: u32,
+    reload_sounds: Vec<(u32, &'static str)>,
 }
 
 impl Default for Mw2 {
@@ -292,6 +294,9 @@ impl Default for Mw2 {
             enemy_score: 0,
             warming: false,
             warmed: false,
+            view_input: mw2_view::Input::default(),
+            reload_total: RELOAD_TICKS,
+            reload_sounds: Vec::new(),
         }
     }
 }
@@ -404,6 +409,9 @@ impl Mw2 {
         self.damage = 0;
         self.splash = None;
         self.play("raise", 0.8);
+        if let Some(v) = self.assets.view() {
+            v.raise();
+        }
         self.position = Vec3::from_array(player::position());
         self.yaw = player::yaw();
         self.pitch = 0.;
@@ -588,7 +596,7 @@ impl Mw2 {
         self.use_streak();
         self.view(o);
         self.hide_sora();
-        self.draw_gun();
+        self.draw_gun(true);
         if o.hud {
             self.draw_hud(o);
         }
@@ -642,7 +650,7 @@ impl Mw2 {
     pub fn hold(&mut self, o: &options::Mw2) {
         self.view(o);
         self.hide_sora();
-        self.draw_gun();
+        self.draw_gun(false);
     }
 
     fn look(&mut self, o: &options::Mw2) {
@@ -758,6 +766,7 @@ impl Mw2 {
                 }
             }
         }
+        self.view_input.sprinting = sprint && step.length_squared() > 1.;
         if sprint && step.length_squared() > 1. {
             self.sprinting += 1;
         } else {
@@ -783,10 +792,15 @@ impl Mw2 {
         self.cooldown = self.cooldown.saturating_sub(1);
         self.hit_marker = self.hit_marker.saturating_sub(1);
         if self.reloading > 0 {
-            for (at, name) in RELOAD_SOUNDS {
-                if self.reloading == at {
-                    self.play(name, 0.8);
-                }
+            let elapsed = self.reload_total.saturating_sub(self.reloading);
+            let due: Vec<&'static str> = self
+                .reload_sounds
+                .iter()
+                .filter(|(at, _)| *at == elapsed)
+                .map(|(_, name)| *name)
+                .collect();
+            for name in due {
+                self.play(name, 0.8);
             }
             self.reloading -= 1;
             if self.reloading == 0 {
@@ -798,7 +812,41 @@ impl Mw2 {
         }
         let reload = button_pressed(Button::West) || key_pressed(Key::R);
         if (reload || self.magazine == 0) && self.magazine < MAGAZINE && self.reserve > 0 {
-            self.reloading = RELOAD_TICKS;
+            // MW2's own reload when the install gave it: its length and the
+            // moments its animation names its sounds at.
+            let empty = self.magazine == 0;
+            let from_view = self.assets.view().and_then(|v| v.reload(empty));
+            match from_view {
+                Some((ticks, notes)) => {
+                    self.reload_total = ticks.max(1);
+                    self.reload_sounds = notes
+                        .iter()
+                        .filter_map(|(at, name)| {
+                            let sound = if name.contains("clipout") {
+                                "reload_out"
+                            } else if name.contains("clipin") {
+                                "reload_in"
+                            } else if name.contains("chamber") {
+                                "reload_bolt"
+                            } else if name.contains("lift") {
+                                "reload_lift"
+                            } else {
+                                return None;
+                            };
+                            Some((*at, sound))
+                        })
+                        .collect();
+                }
+                None => {
+                    self.reload_total = RELOAD_TICKS;
+                    self.reload_sounds = RELOAD_SOUNDS
+                        .iter()
+                        .map(|(left, name)| (RELOAD_TICKS - left, *name))
+                        .collect();
+                }
+            }
+            self.reloading = self.reload_total;
+            self.view_input.reload = Some(empty);
             self.callout("reload", 0.7);
             return;
         }
@@ -817,6 +865,7 @@ impl Mw2 {
         }
         self.cooldown = FIRE_TICKS;
         self.magazine -= 1;
+        self.view_input.fired = true;
         self.play("fire", 0.9);
         if let Some(v) = self.tail.take() {
             v.stop();
@@ -970,36 +1019,22 @@ impl Mw2 {
         }
     }
 
-    /// MW2's rifle in front of the view: low and to the right at the hip,
-    /// its sights on the screen's centre when aiming, pushed back by each
-    /// shot's kick, and lowered out of sight through the middle of a reload.
-    fn draw_gun(&self) {
-        let Some(gun) = self.assets.gun() else {
-            return;
-        };
+    /// MW2's hands and rifle in front of the view, in the pose MW2's own
+    /// animations give them this tick.
+    fn draw_gun(&mut self, step: bool) {
         let pitch = (self.pitch + self.kick).min(1.45);
         let forward = forward_of(self.yaw, pitch);
         let right = Vec3::new(-self.yaw.cos(), 0., self.yaw.sin());
         let up = right.cross(forward);
-        // Inches: right, up, forward of the eye to the rifle's own origin.
-        let hip = Vec3::new(GUN_HIP[0], GUN_HIP[1], GUN_HIP[2]);
-        let aim = Vec3::new(GUN_AIM[0], GUN_AIM[1], GUN_AIM[2]);
-        let mut at = hip.lerp(aim, self.ads_blend);
-        at.z -= self.kick * 30.;
-        if self.reloading > 0 {
-            // Down at the start, back up at the end.
-            let t = self.reloading as f32 / RELOAD_TICKS as f32;
-            let down = (t * 5.).min((1. - t) * 5.).clamp(0., 1.);
-            at.y -= down * 7.;
+        let eye = self.eye();
+        let mut input = std::mem::take(&mut self.view_input);
+        input.aim = self.ads_blend;
+        if let Some(v) = self.assets.view() {
+            if step {
+                v.tick(input);
+            }
+            v.draw(eye, right, up, forward);
         }
-        let origin = self.eye() + (right * at.x + up * at.y + forward * at.z) * 2.54;
-        let m = Mat4::from_cols(
-            right.extend(0.),
-            up.extend(0.),
-            forward.extend(0.),
-            origin.extend(1.),
-        );
-        let _ = gun.show(&m.to_cols_array(), kh2mod::mesh::FRONT);
     }
 
     fn view(&self, o: &options::Mw2) {
