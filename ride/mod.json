@@ -309,6 +309,22 @@
           "default": 10
         },
         {
+          "id": "attachment",
+          "title": "Rifle attachment",
+          "kind": "choice",
+          "default": 0,
+          "choices": [
+            "None",
+            "Red Dot Sight",
+            "Holographic Sight",
+            "ACOG Scope",
+            "Thermal Scope",
+            "Silencer",
+            "Grip",
+            "Grenade Launcher"
+          ]
+        },
+        {
           "id": "callouts",
           "title": "Donald and Goofy call-outs",
           "kind": "toggle",

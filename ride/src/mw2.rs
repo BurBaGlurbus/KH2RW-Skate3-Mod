@@ -560,6 +560,9 @@ impl Mw2 {
     pub fn tick(&mut self, o: &options::Mw2) {
         self.volume = o.volume;
         self.callouts = o.callouts;
+        if let Some(v) = self.assets.view() {
+            v.attach(o.attachment);
+        }
         self.callout_wait = self.callout_wait.saturating_sub(1);
         self.damage = self.damage.saturating_sub(1);
         self.feed.iter_mut().for_each(|t| *t = t.saturating_sub(1));
@@ -673,7 +676,10 @@ impl Mw2 {
         self.pitch = (self.pitch + y.clamp(-1., 1.) * speed - my * mouse).clamp(-1.4, 1.4);
         self.kick *= SETTLE;
         let was_ads = self.ads;
-        let trigger = axis(Axis::L2) > 0.5 || key_down(Key::MouseRight);
+        // A test run aims for three seconds in every eight.
+        let trigger = axis(Axis::L2) > 0.5
+            || key_down(Key::MouseRight)
+            || (self.test && kh2mod::tick() % 480 >= 300);
         if o.hold_to_aim {
             self.ads = trigger && self.reloading == 0;
         } else if button_pressed(Button::L2) || key_pressed(Key::MouseRight) {
@@ -853,7 +859,7 @@ impl Mw2 {
         let fire = axis(Axis::R2) > 0.5
             || key_down(Key::MouseLeft)
             || button_down(Button::R1)
-            || (self.test && kh2mod::tick() % 240 < 150);
+            || (self.test && kh2mod::tick() % 480 < 150);
         if !fire || self.cooldown > 0 {
             return;
         }

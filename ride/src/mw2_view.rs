@@ -28,28 +28,93 @@ const HANDS: (&str, &str) = ("viewmodel_base_viewhands", "viewhands_us_army40");
 const GUN: (&str, &str) = ("viewmodel_m4", "viewmodel_m410");
 /// The hands' bone the rifle's root hangs on.
 const GUN_PARENT: &str = "tag_weapon";
-/// The bones of the bare rifle (the model carries every attachment too,
-/// each on a bone of its own).
-const GUN_BONES: [&str; 4] = ["j_gun", "j_reload", "tag_clip", "tag_sight_on"];
+/// The rifle's surfaces by the bone they hang on: the group they are shown
+/// with (the bare rifle, a sight state, an attachment), the picture they
+/// wear, and whether they light themselves (a sight's reticle). The model
+/// carries every attachment; a surface on any other bone (lens glass, the
+/// under-barrel shotgun, the heartbeat sensor) is left out.
+const GUN_PARTS: [(&str, &str, &str, bool); 16] = [
+    ("j_gun", "base", GUN_PICTURE, false),
+    ("j_reload", "base", GUN_PICTURE, false),
+    ("tag_clip", "base", GUN_PICTURE, false),
+    ("tag_sight_on", "sight_on", GUN_PICTURE, false),
+    ("tag_sight_off", "sight_off", GUN_PICTURE, false),
+    ("tag_red_dot", "red_dot", "weapon_red_dot_sight_col", false),
+    (
+        "tag_reticle_red_dot",
+        "red_dot",
+        "weapon_red_dot_reflex_2",
+        true,
+    ),
+    ("tag_eotech", "eotech", "weapon_eotech_2_col", false),
+    (
+        "tag_eotech_reticle",
+        "eotech",
+        "weapon_red_dot_eotech_2",
+        true,
+    ),
+    ("tag_acog_2", "acog", "weapon_acog_2_col", false),
+    ("tag_reticle_acog", "acog", "weapon_acog2_reticle", true),
+    ("tag_thermal_scope", "thermal", "thermal_scope_col", false),
+    (
+        "tag_silencer",
+        "silencer",
+        "weapon_suppressor_01_col",
+        false,
+    ),
+    ("tag_foregrip", "grip", "weapon_m4_foregrip_col", false),
+    ("tag_m203", "m203", "weapon_m203_col", false),
+    ("j_slider_m203", "m203", "weapon_m203_col", false),
+];
+/// A sight's glass: a small surface on a sight's own bone, not drawn (the
+/// game draws a mod's mesh solid or cut out, never as glass).
+const LENS_VERTICES: usize = 40;
 const GUN_PICTURE: &str = "weapon_m4_short_col";
 /// The hands' surfaces whose material is not written with the model wear
 /// the sleeve's picture.
 const HANDS_PICTURE: &str = "us_army_sleeve_gps_col";
 /// The pictures the meshes wear (read with the HUD's pictures).
-pub const PICTURES: [&str; 4] = [
+pub const PICTURES: [&str; 14] = [
     GUN_PICTURE,
     "us_army_glove_col",
     HANDS_PICTURE,
     "us_army_alpha_col",
+    "weapon_red_dot_sight_col",
+    "weapon_red_dot_reflex_2",
+    "weapon_eotech_2_col",
+    "weapon_red_dot_eotech_2",
+    "weapon_acog_2_col",
+    "weapon_acog2_reticle",
+    "thermal_scope_col",
+    "weapon_suppressor_01_col",
+    "weapon_m4_foregrip_col",
+    "weapon_m203_col",
+];
+/// What the rifle can carry, in the order of the MW2 settings page's
+/// choice: its group among the parts, whether it is a sight (the iron
+/// sight folds), and MW2's aim animation for it.
+pub const ATTACHMENTS: [(&str, bool, &str); 8] = [
+    ("", false, "ads_up"),
+    ("red_dot", true, "ads_up_reflex"),
+    ("eotech", true, "ads_up_eotech"),
+    ("acog", true, "ads_up_acog"),
+    ("thermal", true, "ads_up_thermal"),
+    ("silencer", false, "ads_up"),
+    ("grip", false, "ads_up"),
+    ("m203", false, "ads_up"),
 ];
 /// The rifle's animations, by what MW2 mode calls them.
-const ANIMS: [(&str, &str); 12] = [
+const ANIMS: [(&str, &str); 16] = [
     ("idle", "viewmodel_m4_idle"),
     ("fire", "viewmodel_m4_fire"),
     ("ads_fire", "viewmodel_m4_ads_fire"),
     ("reload", "viewmodel_m4_reload"),
     ("reload_empty", "viewmodel_m4_reload_empty"),
     ("ads_up", "viewmodel_m4_ads_up"),
+    ("ads_up_reflex", "viewmodel_m4_reflex_ads_up"),
+    ("ads_up_eotech", "viewmodel_m4_eotech_ads_up"),
+    ("ads_up_acog", "viewmodel_m4_acog_ads_up"),
+    ("ads_up_thermal", "viewmodel_m4_thermal_ads_up"),
     ("sprint_in", "viewmodel_m4_sprint_in"),
     ("sprint_loop", "viewmodel_m4_sprint_loop"),
     ("sprint_out", "viewmodel_m4_sprint_out"),
@@ -114,7 +179,9 @@ pub fn rig_bytes(zone: &[u8]) -> Result<Vec<u8>, String> {
     let hands = xmodel::model(zone, HANDS.0, &strings).map_err(|e| e.to_string())?;
     let hands_surfaces = xmodel::surfaces(zone, HANDS.1).map_err(|e| e.to_string())?;
     let gun = xmodel::model(zone, GUN.0, &strings).map_err(|e| e.to_string())?;
-    let gun_surfaces = xmodel::surfaces(zone, GUN.1).map_err(|e| e.to_string())?;
+    // The attachments' triangles are shared with other weapons' models:
+    // found by walking the zone's surfaces from its start.
+    let gun_surfaces = xmodel::surfaces_with_shared(zone, GUN.1).map_err(|e| e.to_string())?;
     let base = hands.bones.len();
     let hang = hands
         .bones
@@ -141,34 +208,51 @@ pub fn rig_bytes(zone: &[u8]) -> Result<Vec<u8>, String> {
         o.f32s(&b.rest_rotation);
         o.f32s(&b.rest_translation);
     }
-    // The meshes, one a picture: the bare rifle, then the hands' surfaces.
-    let bare = |bone: &u16| {
-        gun.bones
-            .get(*bone as usize)
-            .is_some_and(|b| GUN_BONES.contains(&b.name.as_str()))
-    };
-    let mut groups: Vec<(String, u32, Vec<&xmodel::Surface>)> = Vec::new();
-    let mut add = |picture: &str, offset: u32, s| match groups
+    // The meshes, one a group and picture: the rifle's parts, then the
+    // hands' surfaces.
+    type Group<'a> = (&'a str, String, bool, u32, Vec<&'a xmodel::Surface>);
+    let mut groups: Vec<Group> = Vec::new();
+    let mut add = |group, picture: &str, glow, offset: u32, s| match groups
         .iter_mut()
-        .find(|(p, o, _)| p == picture && *o == offset)
+        .find(|g| g.0 == group && g.1 == picture)
     {
-        Some(g) => g.2.push(s),
-        None => groups.push((picture.to_owned(), offset, vec![s])),
+        Some(g) => g.4.push(s),
+        None => groups.push((group, picture.to_owned(), glow, offset, vec![s])),
     };
     for s in &gun_surfaces {
-        if s.indices.is_some() && !s.bones.is_empty() && s.bones.iter().all(bare) {
-            add(GUN_PICTURE, base as u32, s);
+        let Some(part) = s
+            .bones
+            .first()
+            .and_then(|b| gun.bones.get(*b as usize))
+            .and_then(|b| GUN_PARTS.iter().find(|p| p.0 == b.name))
+        else {
+            continue;
+        };
+        let lens = part.1 != "base"
+            && !part.3
+            && s.vertices.len() < LENS_VERTICES
+            && !part.1.starts_with("sight");
+        if s.indices.is_some() && !lens {
+            add(part.1, part.2, part.3, base as u32, s);
         }
     }
     for (k, s) in hands_surfaces.iter().enumerate() {
         if s.indices.is_some() {
             let picture = hands.pictures.get(k).cloned().flatten();
-            add(picture.as_deref().unwrap_or(HANDS_PICTURE), 0, s);
+            add(
+                "hands",
+                picture.as_deref().unwrap_or(HANDS_PICTURE),
+                false,
+                0,
+                s,
+            );
         }
     }
     o.u32(groups.len() as u32);
-    for (picture, offset, surfaces) in &groups {
+    for (group, picture, glow, offset, surfaces) in &groups {
+        o.text(group);
         o.text(picture);
+        o.u32(*glow as u32);
         let vertices: usize = surfaces.iter().map(|s| s.vertices.len()).sum();
         let indices: usize = surfaces
             .iter()
@@ -255,6 +339,10 @@ struct Vertex {
 }
 
 struct Part {
+    /// "hands", "base", a sight state or an attachment.
+    group: String,
+    /// A reticle: drawn at full brightness.
+    glow: bool,
     mesh: mesh::Mesh,
     vertices: Vec<Vertex>,
     out: Vec<mesh::Vertex>,
@@ -306,6 +394,8 @@ pub struct View {
     aim_bone: Option<usize>,
     /// 0 at the hip .. 1 on the sights.
     aim: f32,
+    /// What the rifle carries (an index into [`ATTACHMENTS`]).
+    attachment: usize,
 }
 
 fn quat(q: [f32; 4]) -> Quat {
@@ -335,7 +425,7 @@ impl View {
         }
         let mut parts = Vec::new();
         for _ in 0..i.u32()? {
-            let picture = i.text()?;
+            let (group, picture, glow) = (i.text()?, i.text()?, i.u32()? != 0);
             let (vn, inn) = (i.u32()? as usize, i.u32()? as usize);
             let mut vertices = Vec::with_capacity(vn);
             for _ in 0..vn {
@@ -356,9 +446,16 @@ impl View {
                 ));
                 continue;
             };
-            // Only the strap picture's alpha is its coverage.
             let mut rgba = rgba.clone();
-            if !picture.contains("alpha") {
+            let cut_out = rgba.as_chunks::<4>().0.iter().any(|px| px[3] < 128);
+            if glow && !cut_out {
+                // A red dot's picture is its light on black: the light
+                // becomes its coverage, in MW2's red.
+                for px in rgba.as_chunks_mut::<4>().0 {
+                    *px = [255, 40, 30, px[0].max(px[1]).max(px[2])];
+                }
+            } else if !glow && !picture.contains("alpha") {
+                // Only the strap picture's alpha is its coverage.
                 for px in rgba.as_chunks_mut::<4>().0 {
                     px[3] = 255;
                 }
@@ -374,6 +471,8 @@ impl View {
                 .collect();
             match mesh::Mesh::new(&out, &indices, Some((*w, *h, &rgba))) {
                 Ok(mesh) => parts.push(Part {
+                    group,
+                    glow,
                     mesh,
                     vertices,
                     out,
@@ -441,6 +540,7 @@ impl View {
             time: 0.,
             fade: 0,
             aim: 0.,
+            attachment: 0,
         })
     }
 
@@ -467,6 +567,11 @@ impl View {
         self.fade = fade;
         self.playing = name.to_owned();
         self.time = 0.;
+    }
+
+    /// What the rifle carries: an index into [`ATTACHMENTS`].
+    pub fn attach(&mut self, attachment: usize) {
+        self.attachment = attachment.min(ATTACHMENTS.len() - 1);
     }
 
     /// The rifle is raised (entering MW2 mode).
@@ -543,7 +648,12 @@ impl View {
         let mut pose = self.pose();
         // Aiming: MW2's aim animation moves the bone the hands hang from,
         // as far along it as the aim has come.
-        if let (Some(bone), Some(a)) = (self.aim_bone, self.anims.get("ads_up")) {
+        let (carried, sight, aim_anim) = ATTACHMENTS[self.attachment];
+        let aim_anim = self
+            .anims
+            .get(aim_anim)
+            .or_else(|| self.anims.get("ads_up"));
+        if let (Some(bone), Some(a)) = (self.aim_bone, aim_anim) {
             let mut aim = vec![pose[bone]];
             let only = Anim {
                 frames: a.frames,
@@ -581,7 +691,15 @@ impl View {
         // MW2's x forward, y left, z up into the view's right, up, forward.
         let turn = |v: Vec3| Vec3::new(-v.y, v.z, v.x);
         let light = Vec3::new(-0.35, 0.8, -0.45).normalize();
+        // The hands and the bare rifle, the iron sight up or (under a
+        // sight) folded, and what the rifle carries.
+        let iron = if sight { "sight_off" } else { "sight_on" };
         for part in &mut self.parts {
+            let g = part.group.as_str();
+            if !(g == "hands" || g == "base" || g == iron || (!carried.is_empty() && g == carried))
+            {
+                continue;
+            }
             for (v, o) in part.vertices.iter().zip(&mut part.out) {
                 let (mut p, mut n) = (Vec3::ZERO, Vec3::ZERO);
                 for (bone, weight) in v.bones.iter().zip(v.weights) {
@@ -595,7 +713,11 @@ impl View {
                 let n = turn(n).normalize_or_zero();
                 // The game lights no mod mesh: a light over the left
                 // shoulder, in the view's own space.
-                let shade = ((0.5 + 0.5 * n.dot(light).max(-0.4)) * 255.).clamp(0., 255.) as u8;
+                let shade = if part.glow {
+                    255
+                } else {
+                    ((0.5 + 0.5 * n.dot(light).max(-0.4)) * 255.).clamp(0., 255.) as u8
+                };
                 o.position = (turn(p) * INCH).to_array();
                 o.normal = n.to_array();
                 o.color = Color(shade, shade, shade, 255);

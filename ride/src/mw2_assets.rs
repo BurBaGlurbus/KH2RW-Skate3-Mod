@@ -22,7 +22,7 @@ use std::collections::HashMap;
 
 const NEED: &str = "mw2";
 /// Bump when the list or the cache layout changes: the cache is made again.
-const LIST_VERSION: u32 = 7;
+const LIST_VERSION: u32 = 8;
 const READY: &str = "mw2/ready.txt";
 const LANGUAGES: [&str; 8] = [
     "english", "french", "german", "italian", "spanish", "russian", "polish", "japanese",
@@ -286,6 +286,19 @@ const PICTURES: &[Piece] = &[
     picture("us_army_glove_col"),
     picture("us_army_sleeve_gps_col"),
     picture("us_army_alpha_col"),
+    picture("weapon_red_dot_sight_col"),
+    picture("weapon_red_dot_reflex_2"),
+    picture("weapon_eotech_2_col"),
+    Piece {
+        name: "weapon_red_dot_eotech_2",
+        from: From::Picture("weapon_red_dot_eotech_2_#0"),
+    },
+    picture("weapon_acog_2_col"),
+    picture("weapon_acog2_reticle"),
+    picture("thermal_scope_col"),
+    picture("weapon_suppressor_01_col"),
+    picture("weapon_m4_foregrip_col"),
+    picture("weapon_m203_col"),
     // The minimap's sweep and pings.
     picture("compass_radarline"),
     picture("compassping_player"),

@@ -48,6 +48,9 @@ pub struct Mw2 {
     /// Donald and Goofy call out as MW2's squad does (off unless chosen:
     /// by default they only follow Sora, as the party does).
     pub callouts: bool,
+    /// What the rifle carries: `mw2.attachment`'s choice, in mod.json's
+    /// order (`mw2_view::ATTACHMENTS`).
+    pub attachment: usize,
 }
 
 fn pick<T: Copy>(id: &str, list: &[T]) -> T {
@@ -100,6 +103,7 @@ impl Mw2 {
             hit_markers: toggle("mw2.hit_markers", true),
             volume: settings::get("mw2.volume").unwrap_or(10).clamp(0, 10) as f32 / 10.,
             callouts: toggle("mw2.callouts", false),
+            attachment: settings::get("mw2.attachment").unwrap_or(0).max(0) as usize,
         }
     }
 

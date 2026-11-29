@@ -69,15 +69,23 @@ pieces MW2 mode uses, read-only, into the mod's cache (about 10 MB, a second or 
   streak splash and damage overlay are placed by MW2's code and scripts, not its menus:
   those are placed by this mod.
 
-- The rifle: MW2's own M4A1 view model (`viewmodel_m4` in `common_mp.ff`: its bare
-  surfaces, the attachments it also carries left out) with its colour picture, drawn at
-  the hip, on its sights when aiming, kicking with each shot and lowered through a
-  reload. This needs the game's host API 1.2 (a mod's own meshes).
+- The view model: MW2's own hands (`viewmodel_base_viewhands`) holding its own M4A1
+  (`viewmodel_m4`), both from `common_mp.ff` with their colour pictures, moved by MW2's
+  own animations: idle, fire, reload and empty reload, aiming (MW2's `tag_ads`
+  animation brings the sights to the screen's centre), sprint and the first raise. A
+  reload lasts as long as MW2's animation, with its sounds at the moments the animation
+  names. The mod skins the meshes itself each tick and hands them to the game (host API
+  1.2, a mod's own meshes).
+- **Rifle attachment** (MW2 settings page): None, Red Dot Sight, Holographic Sight, ACOG
+  Scope, Thermal Scope, Silencer, Grip or Grenade Launcher. The model carries them all;
+  the chosen one's parts are shown with their own picture, a sight folds the iron sight,
+  shows its reticle and aims with its own animation. They change the look only: the
+  rifle shoots the same.
 
-Without the folder the mode is silent with a plain HUD and no rifle. Not in this version:
-MW2's hands and its animations (the rifle is held still by the mod, and Sora's body is
-not drawn in first person), and the Care Package's helicopter and crate and the
-Predator's missile models (they act without them).
+Without the folder the mode is silent with a plain HUD and no view model. Not in this
+version: the sights' glass and scope views (zoom, the thermal picture), the grenade
+launcher and the other attachments' own functions, and the Care Package's helicopter and
+crate and the Predator's missile models (they act without them).
 
 ## Install
 
@@ -186,6 +194,7 @@ sounds too, decoding EA-XMA with `skate-xma` instead of running vgmstream.
 A file `test-ride.txt` in the mod's cache holding a tick number makes the mod get on at
 that tick and push from then on (with an ollie every three seconds), logging Sora's
 position, state and trick count every second. A file `test-mw2.txt` holding a tick makes
-the mod enter MW2 mode then (with MW2 mode turned on in its settings), aim at the nearest
-Heartless, fire in bursts and use earned rewards by itself. Both are for unattended
+the mod enter MW2 mode from then (with MW2 mode turned on in its settings), turn to the
+nearest Heartless, fire for a while, aim down the sights for a while and use earned
+rewards by itself. Both are for unattended
 checks of the game; players never need them.
