@@ -78,8 +78,8 @@ struct SkateMod {
     /// Test runs only: a cache file `test-ride.txt` with the tick to get on
     /// (and push from then on), for unattended checks without a keyboard.
     test_start: Option<u64>,
-    /// Test runs only: a cache file `test-mw2.txt` with the tick to enter
-    /// MW2 mode, which then aims at the nearest Heartless, fires and uses
+    /// Test runs only: a cache file `test-mw2.txt` with the tick from which
+    /// to enter MW2 mode (once), which then aims at the nearest Heartless, fires and uses
     /// its kill-streak rewards by itself.
     test_mw2: Option<u64>,
     state: State,
@@ -181,10 +181,11 @@ impl Mod for SkateMod {
             }
         } else if field.running()
             && matches!(self.state, State::Off)
-            && ((mw2.enabled && mw2.pressed()) || self.test_mw2 == Some(kh2mod::tick()))
+            && ((mw2.enabled && mw2.pressed()) || self.test_mw2.is_some_and(|t| kh2mod::tick() >= t))
         {
             self.mw2.enter();
-            self.mw2.test = self.test_mw2.is_some();
+            // A test run enters once, on the first running tick from its tick.
+            self.mw2.test = self.test_mw2.take().is_some();
             let (b, k) = (options::button_name(mw2.button), options::key_name(mw2.key));
             say(self, &format!("MW2 mode. WASD / left stick move, arrows / right stick look, RT or mouse fire, LT aim, X / R reload, {k} (or {b}) leaves."));
         }

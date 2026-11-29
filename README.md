@@ -56,10 +56,11 @@ pieces MW2 mode uses, read-only, into the mod's cache (about 10 MB, a second or 
   **Donald and Goofy call-outs** (off by default), has them call out as MW2's squad
   does ("Reloading!", "Contact!", kill confirmations) in two of MW2's multiplayer voices.
   **MW2 sounds** sets the volume;
-- HUD: the hit marker, the M4A1's icon and a bullet for each round, the kill-streak
-  icons (earned, not yet, and the waiting one animated), the minimap frame, scan lines,
-  compass, player arrow, enemy pings and UAV sweep, the damage overlay with the hit
-  direction, and the earned-streak splash.
+- HUD, laid out as MW2's: the minimap at the top left (the KH2 room's floors, Sora's
+  arrow, the Heartless as red pings, the UAV sweep); at the bottom right a bar for each
+  round, the reserve count, the weapon bar's line into the compass arc with its turning
+  letters, and the grenade icons; the hit marker, the waiting kill-streak's animated
+  icon, the earned-streak splash, and the damage overlay with the hit direction.
 
 Without the folder the mode is silent with a plain HUD. Not in this version: MW2's gun,
 hands and animations (Sora's body is not drawn in first person), and the Care Package's

@@ -19,7 +19,7 @@ use std::collections::HashMap;
 
 const NEED: &str = "mw2";
 /// Bump when the list or the cache layout changes: the cache is made again.
-const LIST_VERSION: u32 = 1;
+const LIST_VERSION: u32 = 2;
 const READY: &str = "mw2/ready.txt";
 const LANGUAGES: [&str; 8] = [
     "english", "french", "german", "italian", "spanish", "russian", "polish", "japanese",
@@ -211,23 +211,24 @@ const SOUNDS: &[Piece] = &[
 
 /// The HUD pictures (names as in the iwds' `images/`).
 const PICTURES: &[Piece] = &[
-    picture("hud_m4carbine"),
-    picture("hud_bullets_rifle"),
+    // Bottom right: the weapon bar (its line and the compass arc), the
+    // compass letters, the grenade icons.
+    picture("hud_weaponbar"),
+    picture("compass_letters"),
+    picture("hud_us_grenade"),
+    picture("hud_us_flashgrenade"),
+    // The hit marker and the damage overlay.
     picture("damage_feedback"),
     picture("hit_direction"),
     picture("blood_splatter"),
+    // Kill streaks: the splash icons and the waiting reward's d-pad icon.
     picture("specialty_uav"),
-    picture("specialty_uav_locked"),
     picture("specialty_care_package"),
-    picture("specialty_care_package_locked"),
     picture("specialty_predator_missile"),
-    picture("specialty_predator_missile_locked"),
     picture("dpad_ks_uav"),
     picture("dpad_care_package"),
     picture("dpad_hellfire_missile"),
-    picture("minimap_background"),
-    picture("minimap_scanlines"),
-    picture("minimap_tickertape_256x16"),
+    // The minimap's sweep and pings.
     picture("compass_radarline"),
     picture("compassping_player"),
     picture("compassping_enemyfiring"),

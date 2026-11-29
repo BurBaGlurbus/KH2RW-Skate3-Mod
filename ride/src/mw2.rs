@@ -55,6 +55,10 @@ const MAP_Y: f32 = 30.;
 const MAP_SIZE: f32 = 220.;
 const MAP_RANGE: f32 = 2000.;
 const UAV_TICKS: u32 = 30 * 60;
+/// MW2's minimap with the install's art: its gap from the top-left corner
+/// and its size (as MW2 places it at 1280 x 720).
+const ART_MAP_INSET: f32 = 8.;
+const ART_MAP_SIZE: f32 = 150.;
 /// A Predator Missile's blast: its reach and how many ticks it strikes.
 const BLAST_RADIUS: f32 = 400.;
 const BLAST_TICKS: u32 = 40;
@@ -909,7 +913,7 @@ impl Mw2 {
     }
 
     fn draw_hud(&mut self, o: &options::Mw2) {
-        if self.art && self.assets.picture("hud_m4carbine").is_some() {
+        if self.art && self.assets.picture("hud_weaponbar").is_some() {
             self.draw_art_hud(o);
             self.draw_popups();
             return;
@@ -1051,15 +1055,16 @@ impl Mw2 {
         self.popups.retain(|p| p.left > 0);
     }
 
-    /// MW2's HUD with its own pictures from the install: the crosshair
-    /// ticks (MW2 draws them as plain lines too), the hit marker, the ammo
-    /// counter with the M4A1's icon and a bullet for each round, the kill
-    /// streak icons, the minimap with its compass, the damage overlay and
-    /// the earned-streak splash.
+    /// MW2's HUD with its own pictures from the install, laid out as MW2
+    /// draws it: the minimap at the top left; at the bottom right a bar for
+    /// each round in the magazine, the reserve count, the weapon bar's line
+    /// running into the compass arc with its turning letters, and the
+    /// grenade icons; the crosshair ticks, the hit marker, the waiting kill
+    /// streak's icon, the earned-streak splash and the damage overlay.
     fn draw_art_hud(&mut self, o: &options::Mw2) {
         let a = &self.assets;
         let [left, top, right, bottom] = hud::canvas();
-        let white = Color(255, 255, 255, 230);
+        let white = Color(255, 255, 255, 235);
         // The damage overlay: blood at the screen's edges and an arc
         // toward where the blow came from.
         if self.damage > 0 {
@@ -1118,73 +1123,98 @@ impl Mw2 {
                 Color(255, 255, 255, alpha),
             );
         }
-        // Ammo, bottom right: the rounds as bullets, the counts, the gun.
-        let x0 = right - 40.;
-        if let Some(p) = a.picture("hud_m4carbine") {
+        self.draw_art_minimap(left + ART_MAP_INSET, top + ART_MAP_INSET);
+        // Bottom right. The compass arc's centre, and the weapon bar drawn
+        // so its arc (centre 456, 66 and radius 64 in the picture) sits on it.
+        let (cx, cy) = (right - 73., bottom - 53.);
+        let radius = 54.;
+        // The line starts where the bars do (MW2 shows no line before them).
+        let x0 = right - 374.;
+        if let Some(p) = a.picture("hud_weaponbar") {
+            let s = radius / 64.;
+            let u0 = (456. - (cx - x0) / s) / 524.;
             image(
                 p,
-                x0 - 150.,
-                bottom - 132.,
-                150.,
-                75.,
+                x0,
+                cy - 66. * s,
+                (524. - 524. * u0) * s,
+                84. * s,
+                [u0, 0., 1., 1.],
+                Color(255, 255, 255, 220),
+            );
+        }
+        if let Some(p) = a.picture("compass_letters") {
+            compass_ring(p, cx, cy, 0.73, self.yaw);
+        }
+        // A bar for each round: bright while loaded, dark once fired.
+        let (bar_w, pitch, bar_h) = (3.5, 5.93, 21.);
+        for i in 0..MAGAZINE {
+            let color = if i < self.magazine {
+                Color(220, 220, 220, 230)
+            } else {
+                Color(70, 70, 70, 170)
+            };
+            hud::rect(x0 + i as f32 * pitch, bottom - 77., bar_w, bar_h, color);
+        }
+        hud::text_with(
+            right - 189.,
+            bottom - 89.,
+            27.,
+            white,
+            0.,
+            hud::Face::Bold,
+            &self.reserve.to_string(),
+        );
+        // The lethal and tactical icons under the count (a frag and a
+        // flash, as MW2's default class carries).
+        if let Some(p) = a.picture("hud_us_grenade") {
+            image(
+                p,
+                right - 188.,
+                bottom - 49.,
+                26.,
+                26.,
                 [0., 0., 1., 1.],
                 white,
             );
         }
-        if let Some(p) = a.picture("hud_bullets_rifle") {
-            // The picture is a column of 15 rounds lying tip left, fading
-            // in toward the bottom; each round is drawn standing, tip up,
-            // from the last (fully drawn) one, spent ones dimmed.
-            let (w, h, gap) = (6., 26., 1.5);
-            for i in 0..MAGAZINE {
-                let x = x0 - 290. + (i as f32) * (w + gap);
-                let live = i < self.magazine;
-                let tint = if live {
-                    white
-                } else {
-                    Color(255, 255, 255, 40)
-                };
-                let (v0, v1) = (121. / 128., 127. / 128.);
-                let y = bottom - 52.;
-                let v = |x: f32, y: f32, u: f32, vv: f32| hud::Vertex {
-                    x,
-                    y,
-                    u,
-                    v: vv,
-                    color: tint,
-                };
-                hud::triangles(
-                    Some(p.texture),
-                    &[
-                        v(x, y, 0., v0),
-                        v(x + w, y, 0., v1),
-                        v(x, y + h, 1., v0),
-                        v(x + w, y, 0., v1),
-                        v(x + w, y + h, 1., v1),
-                        v(x, y + h, 1., v0),
-                    ],
-                    false,
-                );
-            }
+        if let Some(p) = a.picture("hud_us_flashgrenade") {
+            image(
+                p,
+                right - 155.,
+                bottom - 48.,
+                24.,
+                24.,
+                [0., 0., 1., 1.],
+                white,
+            );
         }
-        hud::text_with(
-            x0,
-            bottom - 56.,
-            26.,
-            white,
-            1.,
-            hud::Face::Bold,
-            &self.magazine.to_string(),
-        );
-        hud::text_with(
-            x0,
-            bottom - 28.,
-            16.,
-            Color(255, 255, 255, 170),
-            1.,
-            hud::Face::Bold,
-            &self.reserve.to_string(),
-        );
+        // The oldest waiting kill-streak reward: MW2's animated d-pad icon
+        // above the ammo (an 8 x 4 sheet of 48-pixel frames).
+        if let Some(next) = self.rewards.first()
+            && let Some(p) = a.picture(next.icons().2)
+        {
+            let frame = (kh2mod::tick() / 2 % 32) as f32;
+            let (c, r) = (frame % 8., (frame / 8.).floor());
+            image(
+                p,
+                right - 100.,
+                bottom - 210.,
+                56.,
+                56.,
+                [c / 8., r / 4., (c + 1.) / 8., (r + 1.) / 4.],
+                white,
+            );
+            hud::text_with(
+                right - 106.,
+                bottom - 190.,
+                15.,
+                Color(255, 255, 255, 200),
+                1.,
+                hud::Face::Bold,
+                &format!("{}  D-pad Right / 5", next.name()),
+            );
+        }
         if self.reloading > 0 {
             hud::text_with(640., 420., 20., white, 0.5, hud::Face::Bold, "Reloading...");
         } else if self.magazine == 0 && self.reserve == 0 {
@@ -1208,60 +1238,6 @@ impl Mw2 {
                 "Press X / R to reload",
             );
         }
-        // Kill streaks, bottom left: earned and not-yet icons, and the
-        // oldest waiting one animated above them (MW2's d-pad icon).
-        let x1 = left + 40.;
-        for (i, (kills, reward)) in Streak::ALL.iter().enumerate() {
-            let (earned_icon, locked_icon, _) = reward.icons();
-            let earned = self.streak >= *kills || self.rewards.contains(reward);
-            let name = if earned { earned_icon } else { locked_icon };
-            if let Some(p) = a.picture(name) {
-                image(
-                    p,
-                    x1,
-                    bottom - 60. - i as f32 * 46.,
-                    40.,
-                    40.,
-                    [0., 0., 1., 1.],
-                    white,
-                );
-            }
-        }
-        if let Some(next) = self.rewards.first()
-            && let Some(p) = a.picture(next.icons().2)
-        {
-            // An 8 x 4 sheet of 48-pixel frames.
-            let frame = (kh2mod::tick() / 2 % 32) as f32;
-            let (c, r) = (frame % 8., (frame / 8.).floor());
-            image(
-                p,
-                x1 + 50.,
-                bottom - 150.,
-                56.,
-                56.,
-                [c / 8., r / 4., (c + 1.) / 8., (r + 1.) / 4.],
-                white,
-            );
-            hud::text_with(
-                x1 + 112.,
-                bottom - 132.,
-                16.,
-                Color(255, 255, 255, 220),
-                0.,
-                hud::Face::Bold,
-                &format!("{} - D-pad Right / 5", next.name()),
-            );
-        }
-        // Score, under the minimap as in MW2's free-for-all.
-        hud::text_with(
-            MAP_X,
-            MAP_Y + MAP_SIZE + 26.,
-            18.,
-            white,
-            0.,
-            hud::Face::Bold,
-            &format!("{}   Streak {}", self.score, self.streak),
-        );
         // The earned-streak splash, top centre.
         if let Some((reward, left)) = self.splash
             && let Some(p) = a.picture(reward.icons().0)
@@ -1297,32 +1273,22 @@ impl Mw2 {
                 "Press D-pad Right / 5 to use",
             );
         }
-        self.draw_art_minimap();
     }
 
-    /// MW2's minimap pictures around the KH2 room's floors.
-    fn draw_art_minimap(&self) {
+    /// MW2's minimap, a plain square at the top left: the KH2 room's floors
+    /// turning with the view, the Heartless as MW2's red pings, Sora's
+    /// arrow at the centre and the UAV's sweep.
+    fn draw_art_minimap(&self, x: f32, y: f32) {
         let a = &self.assets;
+        let size = ART_MAP_SIZE;
         let range = if self.uav > 0 {
             MAP_RANGE * 1.6
         } else {
             MAP_RANGE
         };
-        let scale = MAP_SIZE / (2. * range);
-        let centre = Vec2::new(MAP_X + MAP_SIZE / 2., MAP_Y + MAP_SIZE / 2.);
-        if let Some(p) = a.picture("minimap_background") {
-            image(
-                p,
-                MAP_X - 6.,
-                MAP_Y - 6.,
-                MAP_SIZE + 12.,
-                MAP_SIZE + 12.,
-                [0., 0., 1., 1.],
-                Color(255, 255, 255, 235),
-            );
-        } else {
-            hud::rect(MAP_X, MAP_Y, MAP_SIZE, MAP_SIZE, Color(20, 26, 20, 200));
-        }
+        let scale = size / (2. * range);
+        let centre = Vec2::new(x + size / 2., y + size / 2.);
+        hud::rect(x, y, size, size, Color(28, 36, 30, 230));
         let (s, c) = (self.yaw.sin(), self.yaw.cos());
         let here = Vec2::new(self.position.x, self.position.z);
         let to_map = |p: Vec2| {
@@ -1331,10 +1297,9 @@ impl Mw2 {
             let right = -d.x * c + d.y * s;
             centre + Vec2::new(right, -ahead) * scale
         };
-        let inside = |p: Vec2| {
-            (p.x - centre.x).abs() <= MAP_SIZE / 2. && (p.y - centre.y).abs() <= MAP_SIZE / 2.
-        };
-        let floor = Color(150, 170, 150, 110);
+        let inside =
+            |p: Vec2| (p.x - centre.x).abs() <= size / 2. && (p.y - centre.y).abs() <= size / 2.;
+        let floor = Color(112, 132, 104, 255);
         let mut vertices = Vec::new();
         for tri in &self.floors {
             let m = tri.map(to_map);
@@ -1354,37 +1319,24 @@ impl Mw2 {
         for chunk in vertices.chunks(3 * 4000) {
             hud::triangles(None, chunk, false);
         }
-        if let Some(p) = a.picture("minimap_scanlines") {
-            image(
-                p,
-                MAP_X,
-                MAP_Y,
-                MAP_SIZE,
-                MAP_SIZE,
-                [0., 0., 1., 1.],
-                Color(255, 255, 255, 90),
-            );
-        }
         // The UAV's sweep: a bright line with its fading trail.
         if self.uav > 0 {
-            let sweep = ((self.uav % 120) as f32 / 120.) * MAP_SIZE;
-            let x = MAP_X + MAP_SIZE - sweep;
+            let sweep = ((self.uav % 120) as f32 / 120.) * size;
+            let sx = x + size - sweep;
             match a.picture("compass_radarline") {
                 Some(p) => {
-                    let w = 40f32.min(MAP_X + MAP_SIZE - x);
-                    // The picture fades toward its left; the trail follows
-                    // the line, which moves left.
+                    let w = 30f32.min(x + size - sx);
                     image(
                         p,
-                        x,
-                        MAP_Y,
+                        sx,
+                        y,
                         w,
-                        MAP_SIZE,
-                        [1., 0., 1. - w / 40., 1.],
+                        size,
+                        [1., 0., 1. - w / 30., 1.],
                         Color(140, 255, 140, 200),
                     );
                 }
-                None => hud::rect(x, MAP_Y, 2., MAP_SIZE, Color(140, 220, 120, 160)),
+                None => hud::rect(sx, y, 2., size, Color(140, 220, 120, 160)),
             }
         }
         let enemy = a.picture("compassping_enemyfiring");
@@ -1395,69 +1347,26 @@ impl Mw2 {
                     // The dot is the middle half of the picture.
                     Some(pic) => image(
                         pic,
-                        p.x - 11.,
-                        p.y - 11.,
-                        22.,
-                        22.,
+                        p.x - 10.,
+                        p.y - 10.,
+                        20.,
+                        20.,
                         [0., 0., 1., 1.],
                         Color::WHITE,
                     ),
-                    None => hud::rect(p.x - 3.5, p.y - 3.5, 7., 7., Color(230, 40, 40, 255)),
+                    None => hud::rect(p.x - 3., p.y - 3., 6., 6., Color(230, 40, 40, 255)),
                 }
             }
         }
         if let Some(p) = a.picture("compassping_player") {
             image(
                 p,
-                centre.x - 11.,
-                centre.y - 11.,
-                22.,
-                22.,
+                centre.x - 10.,
+                centre.y - 10.,
+                20.,
+                20.,
                 [0., 0., 1., 1.],
                 Color::WHITE,
-            );
-        }
-        // The compass strip above the map, turning with the view (a quarter
-        // of the circle shown; the picture covers the whole of it).
-        if let Some(p) = a.picture("minimap_tickertape_256x16") {
-            let heading = (-self.yaw / std::f32::consts::TAU).rem_euclid(1.);
-            let (u0, u1) = (heading - 0.125, heading + 0.125);
-            let (x, y, w, h) = (MAP_X, MAP_Y - 24., MAP_SIZE, 16.);
-            // The window may wrap past either end of the strip.
-            let parts: [(f32, f32); 2] = if u0 < 0. {
-                [(u0 + 1., 1.), (0., u1)]
-            } else if u1 > 1. {
-                [(u0, 1.), (0., u1 - 1.)]
-            } else {
-                [(u0, u1), (0., 0.)]
-            };
-            let mut at = x;
-            for (a0, a1) in parts {
-                let part = (a1 - a0) / 0.25 * w;
-                if part > 0. {
-                    image(
-                        p,
-                        at,
-                        y,
-                        part,
-                        h,
-                        [a0, 0., a1, 1.],
-                        Color(255, 255, 255, 220),
-                    );
-                    at += part;
-                }
-            }
-            hud::rect(x + w / 2. - 1., y + h, 2., 5., Color(255, 255, 255, 220));
-        }
-        if self.uav > 0 {
-            hud::text_with(
-                MAP_X + MAP_SIZE,
-                MAP_Y + MAP_SIZE + 8.,
-                14.,
-                Color(140, 220, 120, 255),
-                1.,
-                hud::Face::Bold,
-                "UAV",
             );
         }
     }
@@ -1591,6 +1500,43 @@ fn rotated(p: Picture, cx: f32, cy: f32, w: f32, h: f32, angle: f32, tint: Color
         corner(hw, hh, 1., 1.),
     );
     hud::triangles(Some(p.texture), &[a, b, cc, b, d, cc], false);
+}
+
+/// MW2's compass letters (a ring picture, north at the top) around the
+/// arc at (cx, cy): only the half above the weapon bar's line, turned so
+/// the view's direction is at the top. `scale` is screen units a picture
+/// pixel.
+fn compass_ring(p: Picture, cx: f32, cy: f32, scale: f32, yaw: f32) {
+    // The band of the picture that holds the letters and ticks (its
+    // radius 94..116 of 140), with room around it.
+    let (inner, outer) = (86., 124.);
+    let steps = 24;
+    let mut vertices = Vec::with_capacity(steps * 6);
+    let point = |phi: f32, r: f32| {
+        // phi: clockwise from straight up on the screen; the picture's
+        // angle is that less the view's facing (north sits at the yaw).
+        let t = phi - yaw;
+        hud::Vertex {
+            x: cx + phi.sin() * r * scale,
+            y: cy - phi.cos() * r * scale,
+            u: (140. + t.sin() * r) / 280.,
+            v: (140. - t.cos() * r) / 280.,
+            color: Color(255, 255, 255, 230),
+        }
+    };
+    let half = std::f32::consts::FRAC_PI_2;
+    for i in 0..steps {
+        let a0 = -half + i as f32 / steps as f32 * 2. * half;
+        let a1 = -half + (i + 1) as f32 / steps as f32 * 2. * half;
+        let (p0, p1, p2, p3) = (
+            point(a0, inner),
+            point(a0, outer),
+            point(a1, inner),
+            point(a1, outer),
+        );
+        vertices.extend([p0, p1, p2, p1, p3, p2]);
+    }
+    hud::triangles(Some(p.texture), &vertices, false);
 }
 
 /// A thick line as two triangles.
