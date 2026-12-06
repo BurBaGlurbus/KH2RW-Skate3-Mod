@@ -15,7 +15,7 @@ The game side of the settings menu and mouse look (host API 1.1: settings pages,
 be run by hand in the main checkout:
 
 ```powershell
-cd C:\Users\ANIMA\OneDrive\Documents\GitHub\KH2FinalRewrite
+cd ..\KH2FinalRewrite
 git merge --no-ff mod-settings-menu
 ```
 
